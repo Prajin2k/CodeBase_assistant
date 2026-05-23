@@ -88,6 +88,13 @@ const simpleQueries = [
 const isSimpleQuery = simpleQueries.some(
   q => lowerMessage.includes(q)
 );
+    const isFileAnalysis =
+  lowerMessage.includes('analyze') ||
+  lowerMessage.includes('explain file') ||
+  lowerMessage.includes('.jsx') ||
+  lowerMessage.includes('.js') ||
+  lowerMessage.includes('.css') ||
+  lowerMessage.includes('.py');
     const isCodeGeneration =
   lowerMessage.includes('generate') ||
   lowerMessage.includes('create') ||
@@ -466,6 +473,72 @@ ${analysis.recommendations.length
   res.write('data: [DONE]\n\n');
 
   return res.end();
+    }
+    if (isFileAnalysis) {
+
+  let targetFile = null;
+
+  // Try matching filename from repository
+  targetFile = repository.files.find(file =>
+    lowerMessage.includes(
+      file.name.toLowerCase()
+    )
+  );
+
+  // fallback active file
+  if (!targetFile && activeFile) {
+    targetFile = activeFile;
+  }
+
+  if (targetFile) {
+
+    const aiResponse =
+      await askGroq({
+        message: `
+Analyze this file naturally like a senior software engineer.
+
+Explain:
+- what the file does
+- how it works internally
+- important logic
+- data flow
+- component interactions
+- important functions/hooks
+- architectural purpose
+
+Keep the explanation natural and developer-friendly.
+Avoid rigid section formatting unless necessary.
+
+FILE NAME:
+${targetFile.name}
+
+FILE PATH:
+${targetFile.path}
+
+CODE:
+${targetFile.content}
+`,
+        context: '',
+        agentMode
+      });
+
+    chatSession.messages.push({
+      sender: 'assistant',
+      text: aiResponse
+    });
+
+    await chatSession.save();
+
+    res.write(
+      `data: ${JSON.stringify({
+        chunk: aiResponse
+      })}\n\n`
+    );
+
+    res.write('data: [DONE]\n\n');
+
+    return res.end();
+  }
 }
 if (isSimpleQuery) {
 
