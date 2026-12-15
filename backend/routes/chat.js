@@ -1,34 +1,47 @@
 import express from 'express';
 import Repository from '../models/Repository.js';
 import ChatSession from '../models/ChatSession.js';
-import { protect } from '../middleware/auth.js';
-import { spawn } from 'child_process';
-import {
-  analyzeDependencies
-} from '../services/dependencyService.js';
-import {
-  recommendFiles
-} from '../services/recommendationService.js';
-import {
-  analyzePerformance
-} from '../services/performanceService.js';
+import { protect, authorizeRepoOwner } from '../middleware/auth.js';
+import { aiChatLimiter } from '../middleware/rateLimiter.js';
+import { analyzeDependencies } from '../services/dependencyService.js';
+import { recommendFiles } from '../services/recommendationService.js';
+import { analyzePerformance } from '../services/performanceService.js';
 import { generateWorkflow } from '../services/workflowService.js';
 import {
   analyzeProjectHealth
 } from '../services/projectHealthService.js';
-import askGroq from '../utils/aiService.js';
+import askGroq, { streamGroq } from '../utils/aiService.js';
 import buildRepositoryContext from '../utils/contextBuilder.js';
-import path from 'path';
-
+import { retrieveRelevantContext, reindexFileRAG } from '../rag/ragPipeline.js';
 import {
+  getRepositoryFiles,
   readWorkspaceFile,
   writeWorkspaceFile
 } from '../utils/workspaceManager.js';
 const router = express.Router();
+
+let activeAiStreams = 0;
+const MAX_CONCURRENT_AI_STREAMS = Number(process.env.MAX_CONCURRENT_AI_STREAMS) || 5;
+
+const setSseHeaders = (res) => {
+  if (!res.headersSent) {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+  }
+};
+
+const sendSsePayload = (res, payload) => {
+  setSseHeaders(res);
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  res.write('data: [DONE]\n\n');
+  return res.end();
+};
 // @desc    Get chat history for a repository
 // @route   GET /api/chat/:repoId
-// @access  Private
-router.get('/:repoId', protect, async (req, res) => {
+// @access  Private (Owner only)
+router.get('/:repoId', protect, authorizeRepoOwner('repoId'), async (req, res) => {
   const { repoId } = req.params;
 
   try {
@@ -48,8 +61,8 @@ router.get('/:repoId', protect, async (req, res) => {
 
 // @desc    Submit message & get AI response (streaming)
 // @route   POST /api/chat/:repoId
-// @access  Private
-router.post('/:repoId', protect, async (req, res) => {
+// @access  Private (Owner only)
+router.post('/:repoId', protect, aiChatLimiter, authorizeRepoOwner('repoId'), async (req, res) => {
   const { repoId } = req.params;
   const {
   message,
@@ -58,13 +71,20 @@ router.post('/:repoId', protect, async (req, res) => {
 } = req.body;
 
   try {
-    if (!message) {
+    if (!message || typeof message !== 'string' || !message.trim()) {
       return res.status(400).json({ message: 'Message content is required' });
     }
-    const repository = await Repository.findOne({ _id: repoId, owner: req.user._id });
-    if (!repository) {
-      return res.status(404).json({ message: 'Repository not found' });
+    if (activeAiStreams >= MAX_CONCURRENT_AI_STREAMS) {
+      return res.status(503).json({
+        message: 'Server is currently handling too many AI requests. Please retry in a moment.',
+      });
     }
+    activeAiStreams++;
+    const repoFiles = await getRepositoryFiles(req.repository);
+    const repository = {
+      ...(req.repository.toObject ? req.repository.toObject() : req.repository),
+      files: repoFiles,
+    };
 
     let chatSession = await ChatSession.findOne({ repository: repoId, user: req.user._id });
     if (!chatSession) {
@@ -479,10 +499,8 @@ ${analysis.recommendations.length
   let targetFile = null;
 
   // Try matching filename from repository
-  targetFile = repository.files.find(file =>
-    lowerMessage.includes(
-      file.name.toLowerCase()
-    )
+  targetFile = (repository.files || []).find(file =>
+    file?.name && lowerMessage.includes(file.name.toLowerCase())
   );
 
   // fallback active file
@@ -491,6 +509,8 @@ ${analysis.recommendations.length
   }
 
   if (targetFile) {
+    chatSession.messages.push({ sender: 'user', text: message });
+    await chatSession.save();
 
     const aiResponse =
       await askGroq({
@@ -529,15 +549,7 @@ ${targetFile.content}
 
     await chatSession.save();
 
-    res.write(
-      `data: ${JSON.stringify({
-        chunk: aiResponse
-      })}\n\n`
-    );
-
-    res.write('data: [DONE]\n\n');
-
-    return res.end();
+    return sendSsePayload(res, { chunk: aiResponse });
   }
 }
 if (isSimpleQuery) {
@@ -595,6 +607,8 @@ if (isSimpleQuery) {
   return res.end();
 }
     if (isCodeEdit && activeFile) {
+  chatSession.messages.push({ sender: 'user', text: message });
+  await chatSession.save();
 
   const aiResponse =
     await askGroq({
@@ -621,15 +635,7 @@ ${activeFile.content}
 
   await chatSession.save();
 
-  res.write(
-    `data: ${JSON.stringify({
-      chunk: aiResponse
-    })}\n\n`
-  );
-
-  res.write('data: [DONE]\n\n');
-
-  return res.end();
+  return sendSsePayload(res, { chunk: aiResponse });
 }
     if (isCodeGeneration) {
 
@@ -680,161 +686,111 @@ ${activeFile.content}
     chatSession.messages.push({ sender: 'user', text: message });
     await chatSession.save();
 
-    // Set streaming headers
+    // Set SSE streaming headers (proxy-safe for Render/Cloudflare/Nginx)
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders(); // Flush the headers to establish SSE connection
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
 
-    // Spawn python RAG query process
-    const pythonProcess = spawn('py', [
-      path.join(process.cwd(), 'rag_service.py'),
-      'query',
-      repoId,
-      message,
-      agentMode || 'developer'
-    ], {
-      env: {
-        ...process.env,
-        GROQ_API_KEY: process.env.GROQ_API_KEY
+    const abortController = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
       }
     });
-const timeout = setTimeout(() => {
-  pythonProcess.kill();
 
-  res.write(
-    `data: ${JSON.stringify({
-      chunk: '⚠️ AI request timed out.'
-    })}\n\n`
-  );
+    const retrieval = await retrieveRelevantContext(repository, repoFiles, message);
 
-  res.write('data: [DONE]\n\n');
-  if (!res.writableEnded) {
-  res.end();
-}
+    const headerBanner =
+      retrieval.mode === 'semantic_rag'
+        ? '### 🌐 Context-Aware Retrieval (Semantic RAG)\n'
+        : '### 🔎 Context-Aware Retrieval (Keyword Fallback)\n';
 
-}, 60000);
-    let completeResponse = '';
+    const citationLine =
+      retrieval.citations && retrieval.citations.length > 0
+        ? `Retrieved context from: ${retrieval.citations.map((c) => `\`${c}\``).join(', ')}\n\n`
+        : '';
 
-    pythonProcess.stdout.on('data', (data) => {
-     const chunk = data.toString('utf8');
+    const introChunk = `${headerBanner}${citationLine}`;
+    let completeResponse = introChunk;
 
-completeResponse += chunk;
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ chunk: introChunk })}\n\n`);
+    }
 
-// Don't stream internal RAG errors
-if (
-  !chunk.includes('Repository index database not found') &&
-  !chunk.includes('Error')
-) {
-  res.write(
-    `data: ${JSON.stringify({ chunk })}\n\n`
-  );
-}
-    });
-
-    pythonProcess.stderr.on('data', (data) => {
-      console.error(`[RAG Query STDERR]: ${data.toString('utf8')}`);
-    });
-    pythonProcess.on('error', (err) => {
-  console.error('Failed to start Python process:', err);
-clearTimeout(timeout);
-  res.write(
-    `data: ${JSON.stringify({
-      chunk: '⚠️ Failed to start AI engine.'
-    })}\n\n`
-  );
-
-  res.write('data: [DONE]\n\n');
- if (!res.writableEnded) {
-  res.end();
-}
-});
-    pythonProcess.on('close', async (code) => {
-  console.log(
-    `[RAG Query] Process closed with exit code ${code}`
-  );
-
- if (
-  completeResponse.includes(
-    'Repository index database not found'
-  ) ||
-  completeResponse.includes('Error')
-) {
-
-  const { context } =
-    buildRepositoryContext(
-      repository,
-      message
-    );
-
-  const fallbackResponse =
-    await askGroq({
+    const streamedText = await streamGroq({
       message,
-      context,
-      agentMode
+      context: retrieval.context,
+      agentMode: agentMode || 'developer',
+      signal: abortController.signal,
+      onChunk: (token) => {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ chunk: token })}\n\n`);
+        }
+      },
     });
 
-  completeResponse = fallbackResponse;
+    completeResponse += streamedText;
 
-  res.write(
-    `data: ${JSON.stringify({
-      chunk: fallbackResponse
-    })}\n\n`
-  );
-}
+    if (!res.writableEnded) {
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
 
-  // Stream end
-if (!res.writableEnded) {
-  res.write('data: [DONE]\n\n');
-  res.end();
-}
-
-  // Save assistant response
-  if (completeResponse.trim()) {
-    chatSession.messages.push({
-      sender: 'assistant',
-      text: completeResponse
-    });
-
-    await chatSession.save();
-  }
-
-  clearTimeout(timeout);
-});
-
-    // Clean up subprocess if client drops connection prematurely
-    req.on('close', () => {
-  if (!pythonProcess.killed) {
-    pythonProcess.kill();
-  }
-});
+    if (completeResponse.trim()) {
+      chatSession.messages.push({
+        sender: 'assistant',
+        text: completeResponse,
+      });
+      await chatSession.save();
+    }
 
   } catch (error) {
     console.error('Streaming error:', error);
     try {
-      res.write(`data: ${JSON.stringify({ chunk: `⚠️ **Error:** ${error.message}` })}\n\n`);
-      res.write('data: [DONE]\n\n');
-      res.end();
+      if (res.headersSent) {
+        res.write(`data: ${JSON.stringify({ chunk: `⚠️ **Error:** ${error.message}` })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      } else {
+        return res.status(500).json({ message: error.message });
+      }
     } catch (e) {
       if (!res.headersSent) {
         return res.status(500).json({ message: error.message });
       }
     }
+  } finally {
+    activeAiStreams = Math.max(0, activeAiStreams - 1);
   }
 });
 router.post(
   '/:repoId/file',
   protect,
+  authorizeRepoOwner('repoId'),
   async (req, res) => {
     try {
       const { repoId } = req.params;
       const { path: filePath, content } = req.body;
 
-      writeWorkspaceFile(
+      const updatedFile = await writeWorkspaceFile(
         repoId,
+        req.user._id,
         filePath,
         content
       );
+
+      // Update embeddings for this file in the background without blocking editor save
+      if (process.env.NODE_ENV !== 'test') {
+        setImmediate(async () => {
+          try {
+            await reindexFileRAG(req.repository, updatedFile);
+          } catch (err) {
+            console.warn(`[File Reindex Warning] repo=${repoId}:`, err.message);
+          }
+        });
+      }
 
       res.json({
         success: true,
@@ -842,7 +798,10 @@ router.post(
       });
 
     } catch (error) {
-      res.status(500).json({
+      const status = /invalid|malformed|absolute|traversal|escape|symbolic|sensitive|exceeds/i.test(error.message)
+        ? 400
+        : 500;
+      res.status(status).json({
         success: false,
         message: error.message
       });
@@ -852,13 +811,15 @@ router.post(
 router.get(
   '/:repoId/file',
   protect,
+  authorizeRepoOwner('repoId'),
   async (req, res) => {
     try {
       const { repoId } = req.params;
       const { path: filePath } = req.query;
 
-      const content = readWorkspaceFile(
+      const content = await readWorkspaceFile(
         repoId,
+        req.user._id,
         filePath
       );
 
@@ -868,7 +829,12 @@ router.get(
       });
 
     } catch (error) {
-      res.status(500).json({
+      const status = error.message === 'File not found'
+        ? 404
+        : /invalid|malformed|absolute|traversal|escape|symbolic/i.test(error.message)
+          ? 400
+          : 500;
+      res.status(status).json({
         success: false,
         message: error.message
       });

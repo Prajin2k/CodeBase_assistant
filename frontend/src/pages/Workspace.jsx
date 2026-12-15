@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../config/api';
+import toast from 'react-hot-toast';
 import Navbar from '../components/Navbar';
 import Prism from 'prismjs';
 import 'prismjs/themes/prism-tomorrow.css';
@@ -41,11 +43,13 @@ const Workspace = () => {
   const [codeSearchQuery, setCodeSearchQuery] = useState('');
   const [openTabs, setOpenTabs] = useState([]); // Array of file objects
   const [activeFile, setActiveFile] = useState(null); // File object currently open
+  const [dirtyFiles, setDirtyFiles] = useState({}); // { [filePath]: editedContent }
+  const [savingFile, setSavingFile] = useState(false);
 
   // Chat states
   const [messages, setMessages] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
-  const [agentMode, setAgentMode] = useState('developer'); // 'developer' | 'architect' | 'debugger' | 'generator'
+  const [agentMode, setAgentMode] = useState('developer'); // 'developer' | 'architect' | 'debugger' | 'optimizer' | 'generator'
   const [chatLoading, setChatLoading] = useState(false);
   
   const messagesEndRef = useRef(null);
@@ -56,7 +60,7 @@ const Workspace = () => {
     const fetchWorkspaceData = async () => {
       try {
         // Fetch Repo
-        const repoRes = await fetch(`/api/repositories/${repoId}`, {
+        const repoRes = await apiFetch(`/api/repositories/${repoId}`, {
           headers: getAuthHeaders(),
         });
         if (repoRes.status === 404) {
@@ -70,7 +74,7 @@ if (!repoRes.ok) {
         const repoData = await repoRes.json();
 
 setRepository(repoData);
-       const workflowRes = await fetch(
+       const workflowRes = await apiFetch(
   `/api/repositories/${repoId}/workflow`,
   {
     method: 'GET',
@@ -97,7 +101,7 @@ if (workflowRes.ok) {
         }
 
         // Fetch Chat History
-        const chatRes = await fetch(`/api/chat/${repoId}`, {
+        const chatRes = await apiFetch(`/api/chat/${repoId}`, {
           headers: getAuthHeaders(),
         });
         if (chatRes.ok) {
@@ -210,7 +214,7 @@ useEffect(() => {
     setMessages(prev => [...prev, { sender: 'user', text: queryText, createdAt: new Date() }]);
 
     try {
-      const response = await fetch(`/api/chat/${repoId}`, {
+      const response = await apiFetch(`/api/chat/${repoId}`, {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -220,40 +224,34 @@ useEffect(() => {
         }),
       });
 
-     if (!response.ok) {
-  throw new Error('Failed to analyze request');
-}
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.message || `Request failed (${response.status})`);
+      }
 
       // Add a placeholder message for the assistant that we will stream into
-      if (
-  !queryText.toLowerCase().includes('workflow') &&
-  !queryText.toLowerCase().includes('architecture') &&
-  !queryText.toLowerCase().includes('diagram')
-) {
-
-  setMessages(prev => [
-    ...prev,
-    {
-      sender: 'assistant',
-      text: '',
-      createdAt: new Date()
-    }
-  ]);
-}
+      setMessages(prev => [
+        ...prev,
+        {
+          sender: 'assistant',
+          text: '',
+          createdAt: new Date()
+        }
+      ]);
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let assistantText = '';
+      let sseBuffer = '';
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const rawText = decoder.decode(value);
-        console.log('RAW SSE:', rawText);
-        // Split by SSE double-newline boundaries
-        const lines = rawText.split('\n');
-        
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split('\n');
+        sseBuffer = lines.pop() || '';
+
         for (const line of lines) {
           if (line.startsWith('data: ')) {
             const dataStr = line.slice(6).trim();
@@ -261,42 +259,27 @@ useEffect(() => {
               break;
             }
             try {
-  const parsed = JSON.parse(dataStr);
-if (parsed.workflow) {
-
-  console.log(
-    'Workflow received:',
-    parsed.workflow
-  );
-
-  setWorkflowData(parsed.workflow);
-setShowWorkflow(true);
-  continue;
-}
-  if (parsed.chunk) {
-    assistantText += parsed.chunk;
-
-    // Update assistant message
-    setMessages(prev => {
-      const updated = [...prev];
-
-      if (
-        updated.length > 0 &&
-        updated[updated.length - 1].sender === 'assistant'
-      ) {
-        updated[updated.length - 1] = {
-          ...updated[updated.length - 1],
-          text: assistantText,
-        };
-      }
-
-      return updated;
-    });
-  }
-
-} catch (err) {
-  // Ignore malformed SSE chunks
-}
+              const parsed = JSON.parse(dataStr);
+              if (parsed.workflow) {
+                setWorkflowData(parsed.workflow);
+                setShowWorkflow(true);
+              }
+              if (parsed.chunk) {
+                assistantText += parsed.chunk;
+                setMessages(prev => {
+                  const updated = [...prev];
+                  if (updated.length > 0 && updated[updated.length - 1].sender === 'assistant') {
+                    updated[updated.length - 1] = {
+                      ...updated[updated.length - 1],
+                      text: assistantText,
+                    };
+                  }
+                  return updated;
+                });
+              }
+            } catch (err) {
+              // Ignore malformed SSE chunks
+            }
           }
         }
       }
@@ -438,9 +421,58 @@ setShowWorkflow(true);
 
   // Copy code to clipboard helper
   const copyToClipboard = () => {
-    if (activeFile && activeFile.content) {
-      navigator.clipboard.writeText(activeFile.content);
-      alert('Code copied to clipboard!');
+    if (activeFile) {
+      const content = dirtyFiles[activeFile.path] ?? activeFile.content ?? '';
+      navigator.clipboard.writeText(content);
+      toast.success('Code copied to clipboard!');
+    }
+  };
+
+  // Save edited file persistently to MongoDB
+  const handleSaveFile = async () => {
+    if (!activeFile || savingFile) return;
+    const contentToSave = dirtyFiles[activeFile.path] ?? activeFile.content ?? '';
+    setSavingFile(true);
+    try {
+      const res = await apiFetch(`/api/chat/${repoId}/file`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          path: activeFile.path,
+          content: contentToSave,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to save file');
+      }
+
+      setRepository((prev) =>
+        prev
+          ? {
+              ...prev,
+              files: (prev.files || []).map((f) =>
+                f.path === activeFile.path ? { ...f, content: contentToSave } : f
+              ),
+            }
+          : prev
+      );
+      setOpenTabs((prev) =>
+        prev.map((t) => (t.path === activeFile.path ? { ...t, content: contentToSave } : t))
+      );
+      setActiveFile((prev) =>
+        prev && prev.path === activeFile.path ? { ...prev, content: contentToSave } : prev
+      );
+      setDirtyFiles((prev) => {
+        const next = { ...prev };
+        delete next[activeFile.path];
+        return next;
+      });
+      toast.success(`Saved ${activeFile.name}`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to save file');
+    } finally {
+      setSavingFile(false);
     }
   };
 
@@ -628,6 +660,22 @@ setShowWorkflow(true);
                 onClick={() => setAgentMode('debugger')}
               >
                 🐛 Debug
+              </button>
+              <button 
+                type="button" 
+                className={`btn btn-xs py-1 px-2.5 small border-0 text-white ${agentMode === 'optimizer' ? 'bg-primary-glow' : 'bg-dark-hover'}`}
+                style={{ fontSize: '0.85rem', borderRadius: '4px',fontWeight: 500 }}
+                onClick={() => setAgentMode('optimizer')}
+              >
+                ⚡ Optimize
+              </button>
+              <button 
+                type="button" 
+                className={`btn btn-xs py-1 px-2.5 small border-0 text-white ${agentMode === 'generator' ? 'bg-primary-glow' : 'bg-dark-hover'}`}
+                style={{ fontSize: '0.85rem', borderRadius: '4px',fontWeight: 500 }}
+                onClick={() => setAgentMode('generator')}
+              >
+                ✨ Generate
               </button>
             </div>
           </div>
@@ -849,6 +897,18 @@ setShowWorkflow(true);
   </div>
 
   <button 
+    onClick={handleSaveFile}
+    disabled={savingFile || !(activeFile.path in dirtyFiles)}
+    className={`btn btn-xs py-1 px-2 d-flex align-items-center gap-1 ${
+      activeFile.path in dirtyFiles ? 'btn-primary-glow text-white' : 'btn-secondary-outline'
+    }`}
+    style={{ fontSize: '0.75rem' }}
+    title="Save file to persistent workspace"
+  >
+    <i className="bi bi-floppy"></i> {savingFile ? 'Saving...' : 'Save'}
+  </button>
+
+  <button 
     onClick={copyToClipboard}
     className="btn btn-xs btn-secondary-outline py-1 px-2 d-flex align-items-center gap-1"
     style={{ fontSize: '0.75rem' }}
@@ -879,8 +939,12 @@ setShowWorkflow(true);
   editorRef.current = editor;
 }}
   height="100%"
+  path={activeFile.path}
   language={activeFile.language || 'javascript'}
-  value={activeFile.content || '// Empty file'}
+  value={dirtyFiles[activeFile.path] ?? activeFile.content ?? ''}
+  onChange={(value) => {
+    setDirtyFiles((prev) => ({ ...prev, [activeFile.path]: value ?? '' }));
+  }}
                       theme="vs-dark"
                       
   options={{
@@ -889,7 +953,7 @@ setShowWorkflow(true);
     fontFamily: 'JetBrains Mono',
     smoothScrolling: true,
     scrollBeyondLastLine: false,
-    readOnly: true,
+    readOnly: false,
     automaticLayout: true,
     wordWrap: 'on',
     find: {

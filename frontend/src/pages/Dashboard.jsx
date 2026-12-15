@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { apiFetch, apiUrl } from '../config/api';
 import Navbar from '../components/Navbar';
 
 const Dashboard = () => {
@@ -26,7 +27,7 @@ const Dashboard = () => {
   // Load Repositories
   const fetchRepositories = async () => {
     try {
-      const res = await fetch('/api/repositories', {
+      const res = await apiFetch('/api/repositories', {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
@@ -58,7 +59,7 @@ const Dashboard = () => {
 
     setActionLoading(true);
     try {
-      const res = await fetch('/api/repositories/import-github', {
+      const res = await apiFetch('/api/repositories/import-github', {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -150,7 +151,7 @@ const Dashboard = () => {
       const payloadFiles = await Promise.all(readFilesPromises);
       setUploadProgress(50); // Reading finished, uploading now
 
-      const res = await fetch('/api/repositories/upload', {
+      const res = await apiFetch('/api/repositories/upload', {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -213,7 +214,7 @@ const Dashboard = () => {
     formData.append('file', zipFile);
 
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/repositories/upload-zip');
+    xhr.open('POST', apiUrl('/api/repositories/upload-zip'));
 
     // Headers
     const headers = getAuthHeaders();
@@ -266,7 +267,7 @@ const Dashboard = () => {
     if (!window.confirm('Are you sure you want to delete this repository and its chats?')) return;
 
     try {
-      const res = await fetch(`/api/repositories/${id}`, {
+      const res = await apiFetch(`/api/repositories/${id}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
@@ -703,7 +704,7 @@ style={{
                       {zipFile ? (
                         <strong className="text-white">{zipFile.name} ({(zipFile.size / 1024 / 1024).toFixed(2)} MB)</strong>
                       ) : (
-                        'Upload a repository zip archive (max 50MB)'
+                        'Upload a repository zip archive (max 10MB)'
                       )}
                     </span>
                   </div>
