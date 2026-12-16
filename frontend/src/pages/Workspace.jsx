@@ -652,6 +652,48 @@ useEffect(() => {
     }
   };
 
+  const [reindexing, setReindexing] = useState(false);
+
+  // Poll indexing status while pending/indexing
+  useEffect(() => {
+    const status = repository?.indexingStatus;
+    if (!repository || (status !== 'pending' && status !== 'indexing')) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await apiFetch(`/api/repositories/${repoId}`, { headers: getAuthHeaders() });
+        if (res.ok) {
+          const updated = await res.json();
+          setRepository((prev) => (prev ? { ...prev, ...updated } : updated));
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [repoId, repository?.indexingStatus]);
+
+  const handleReindex = async () => {
+    if (reindexing) return;
+    setReindexing(true);
+    try {
+      const res = await apiFetch(`/api/repositories/${repoId}/reindex`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setRepository((prev) => (prev ? { ...prev, indexingStatus: 'indexing', indexingError: '' } : prev));
+        toast.success('Incremental re-indexing started');
+      } else {
+        toast.error(data.message || 'Unable to start re-indexing');
+      }
+    } catch {
+      toast.error('Failed to trigger re-indexing');
+    } finally {
+      setReindexing(false);
+    }
+  };
+
   if (error) {
     return (
       <div className="container mt-5 py-5 text-center bg-dark-primary text-white">
@@ -701,7 +743,40 @@ useEffect(() => {
             <i className="bi bi-chevron-left"></i>
           </Link>
           <div className="min-w-0">
-            <h5 className="text-white fw-semibold mb-0 text-truncate" style={{ maxWidth: 'min(48vw, 280px)' }}>{repository.name}</h5>
+            <div className="d-flex align-items-center gap-2">
+              <h5 className="text-white fw-semibold mb-0 text-truncate" style={{ maxWidth: 'min(42vw, 240px)' }}>{repository.name}</h5>
+              <span
+                className={`badge rounded-pill d-none d-sm-inline-block ${
+                  repository.indexingStatus === 'indexed'
+                    ? 'bg-success bg-opacity-15 text-success'
+                    : repository.indexingStatus === 'indexing' || repository.indexingStatus === 'pending'
+                      ? 'bg-primary bg-opacity-15 text-info'
+                      : 'bg-warning bg-opacity-15 text-warning'
+                }`}
+                style={{ fontSize: '0.68rem', fontWeight: 500 }}
+                title={repository.indexingError || 'RAG indexing status'}
+              >
+                {repository.indexingStatus === 'indexed'
+                  ? `Semantic Ready (${repository.chunkCount || 0})`
+                  : repository.indexingStatus === 'indexing' || repository.indexingStatus === 'pending'
+                    ? 'Indexing...'
+                    : 'Keyword Mode'}
+              </span>
+              {repository.indexingStatus !== 'indexing' && (
+                <button
+                  type="button"
+                  onClick={handleReindex}
+                  disabled={reindexing}
+                  className="btn btn-xs btn-secondary-outline py-0 px-2 d-none d-md-inline-flex align-items-center gap-1"
+                  style={{ fontSize: '0.7rem', height: '22px' }}
+                  title="Run incremental / resumable RAG indexing"
+                  aria-label="Re-index repository"
+                >
+                  <i className="bi bi-arrow-repeat"></i>
+                  {repository.indexingStatus === 'failed' ? 'Resume Index' : 'Re-index'}
+                </button>
+              )}
+            </div>
             <span className="text-muted small d-block text-truncate" style={{ fontSize: '0.75rem' }}>
               <i className="bi bi-git me-1"></i> {repository.source === 'github' ? 'main' : 'local-workspace'}
             </span>

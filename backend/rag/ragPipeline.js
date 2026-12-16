@@ -8,6 +8,8 @@ import {
   upsertRepoChunks,
   deleteFileChunks,
   deleteRepoChunks,
+  deleteStaleChunks,
+  getExistingChunkHashes,
   similaritySearch,
 } from './vectorStore.js';
 
@@ -96,31 +98,61 @@ export const indexRepositoryRAG = async (
       return { status: 'indexed', chunkCount: 0 };
     }
 
-    const embeddings = await generateEmbeddingsFn(
-      chunks.map((c) => c.content),
-      { taskType: 'RETRIEVAL_DOCUMENT', config }
-    );
-
-    // Abort if superseded by a newer job or if repository was deleted mid-indexing
-    if (activeIndexingJobs.get(repoId) !== jobToken) {
-      return { status: 'superseded' };
-    }
-    const stillExists = await Repository.exists({ _id: repoId });
-    if (!stillExists) {
-      await deleteRepoChunks(repoId, ownerId);
-      return { status: 'aborted', reason: 'Repository deleted' };
-    }
-
-    await deleteRepoChunks(repoId, ownerId);
-    await upsertRepoChunks({
-      repositoryId: repository._id,
-      ownerId: repository.owner,
-      chunks,
-      embeddings,
-      embeddingProvider: config.embeddingProvider,
+    const existingHashes = await getExistingChunkHashes(repoId, ownerId, {
       embeddingModel: config.embeddingModel,
       dimensions: config.embeddingDimensions,
     });
+
+    const pendingChunks = chunks.filter(
+      (c) => existingHashes.get(c.chunkId) !== c.contentHash
+    );
+    let persistedCount = chunks.length - pendingChunks.length;
+    const checkpointSize = Math.max(1, config.batchSize || 20);
+
+    for (let i = 0; i < pendingChunks.length; i += checkpointSize) {
+      if (activeIndexingJobs.get(repoId) !== jobToken) {
+        return { status: 'superseded' };
+      }
+      const stillExists = await Repository.exists({ _id: repoId });
+      if (!stillExists) {
+        await deleteRepoChunks(repoId, ownerId);
+        return { status: 'aborted', reason: 'Repository deleted' };
+      }
+
+      const batchChunks = pendingChunks.slice(i, i + checkpointSize);
+      const batchEmbeddings = await generateEmbeddingsFn(
+        batchChunks.map((c) => c.content),
+        { taskType: 'RETRIEVAL_DOCUMENT', config }
+      );
+
+      if (activeIndexingJobs.get(repoId) !== jobToken) {
+        return { status: 'superseded' };
+      }
+
+      await upsertRepoChunks({
+        repositoryId: repository._id,
+        ownerId: repository.owner,
+        chunks: batchChunks,
+        embeddings: batchEmbeddings,
+        embeddingProvider: config.embeddingProvider,
+        embeddingModel: config.embeddingModel,
+        dimensions: config.embeddingDimensions,
+      });
+
+      persistedCount += batchChunks.length;
+      await Repository.findByIdAndUpdate(repoId, {
+        embeddingProvider: config.embeddingProvider,
+        embeddingModel: config.embeddingModel,
+        embeddingDimensions: config.embeddingDimensions,
+        chunkCount: persistedCount,
+      });
+    }
+
+    const activeIdSet = new Set(chunks.map((c) => c.chunkId));
+    const staleChunkIds = Array.from(existingHashes.keys()).filter((id) => !activeIdSet.has(id));
+    if (staleChunkIds.length > 0) {
+      await deleteStaleChunks(repoId, ownerId, staleChunkIds);
+    }
 
     await Repository.findByIdAndUpdate(repoId, {
       indexingStatus: 'indexed',
@@ -132,7 +164,12 @@ export const indexRepositoryRAG = async (
       chunkCount: chunks.length,
     });
 
-    return { status: 'indexed', chunkCount: chunks.length };
+    return {
+      status: 'indexed',
+      chunkCount: chunks.length,
+      reusedCount: chunks.length - pendingChunks.length,
+      embeddedCount: pendingChunks.length,
+    };
   } catch (error) {
     console.error(`[RAG Indexing Failed] repo=${repoId}:`, error.message);
     if (activeIndexingJobs.get(repoId) === jobToken) {

@@ -79,6 +79,41 @@ export const deleteRepoChunks = async (repositoryId, ownerId) => {
   await VectorChunk.deleteMany(filter);
 };
 
+export const getExistingChunkHashes = async (
+  repositoryId,
+  ownerId,
+  { embeddingModel, dimensions } = {}
+) => {
+  const filter = { repository: repositoryId, owner: ownerId };
+  if (embeddingModel) filter.embeddingModel = embeddingModel;
+  if (dimensions) filter.dimensions = dimensions;
+
+  const docs = await VectorChunk.find(filter)
+    .select('chunkId contentHash')
+    .limit(5000)
+    .lean();
+
+  const map = new Map();
+  for (const d of docs || []) {
+    if (d?.chunkId) {
+      map.set(d.chunkId, d.contentHash || '');
+    }
+  }
+  return map;
+};
+
+export const deleteStaleChunks = async (repositoryId, ownerId, staleChunkIds = []) => {
+  if (!Array.isArray(staleChunkIds) || staleChunkIds.length === 0) {
+    return 0;
+  }
+  const result = await VectorChunk.deleteMany({
+    repository: repositoryId,
+    owner: ownerId,
+    chunkId: { $in: staleChunkIds },
+  });
+  return result?.deletedCount || 0;
+};
+
 export const similaritySearch = async ({
   repositoryId,
   ownerId,

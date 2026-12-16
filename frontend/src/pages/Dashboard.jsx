@@ -466,6 +466,23 @@ style={{
                       <i className="bi bi-file-code me-1 text-gradient-primary"></i> 
                       {repo.fileCount || 0} file(s)
                     </span>
+                    <span
+                      className={`badge rounded-pill ${
+                        repo.indexingStatus === 'indexed'
+                          ? 'bg-success bg-opacity-15 text-success'
+                          : repo.indexingStatus === 'indexing' || repo.indexingStatus === 'pending'
+                            ? 'bg-primary bg-opacity-15 text-info'
+                            : 'bg-warning bg-opacity-15 text-warning'
+                      }`}
+                      style={{ fontSize: '0.7rem', fontWeight: 500 }}
+                      title={repo.indexingError || ''}
+                    >
+                      {repo.indexingStatus === 'indexed'
+                        ? 'Semantic Ready'
+                        : repo.indexingStatus === 'indexing' || repo.indexingStatus === 'pending'
+                          ? 'Indexing...'
+                          : 'Keyword Mode'}
+                    </span>
                     <span>
                       {new Date(repo.createdAt).toLocaleDateString()}
                     </span>

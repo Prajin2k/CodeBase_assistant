@@ -1,48 +1,118 @@
 import fetch from 'node-fetch';
 import { getRagConfig } from './config.js';
+import {
+  buildEmbeddingCacheKey,
+  EmbeddingQuotaError,
+  getCachedEmbedding,
+  getEmbeddingBudgetConfig,
+  packEmbeddingBatches,
+  scheduleEmbeddingRequest,
+  setCachedEmbedding,
+  setEmbeddingCooldown,
+} from './embeddingScheduler.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const executeScheduledAttempt = async (
+  url,
+  options,
+  {
+    timeoutMs = 20000,
+    estimatedTokens = 100,
+    priority = 'normal',
+    fetchImpl = fetch,
+  }
+) => {
+  return await scheduleEmbeddingRequest(
+    estimatedTokens,
+    async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const response = await fetchImpl(url, {
+          ...options,
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        if (response.ok) {
+          return { ok: true, data: await response.json() };
+        }
+
+        const errorText = await response.text().catch(() => '');
+        const retryAfterSec = Number(response.headers?.get?.('retry-after'));
+        const backoffMs =
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(retryAfterSec * 1000, 15000)
+            : 0;
+
+        if (response.status === 429 && backoffMs > 0) {
+          setEmbeddingCooldown(backoffMs);
+        }
+
+        return {
+          ok: false,
+          status: response.status,
+          statusText: response.statusText,
+          errorText,
+          backoffMs,
+        };
+      } catch (err) {
+        clearTimeout(timer);
+        throw err;
+      }
+    },
+    { skipWait: fetchImpl !== fetch, priority }
+  );
+};
 
 const fetchWithTimeoutAndRetry = async (
   url,
   options,
-  { timeoutMs = 20000, maxRetries = 3, fetchImpl = fetch } = {}
+  {
+    timeoutMs = 20000,
+    maxRetries = 3,
+    estimatedTokens = 100,
+    priority = 'normal',
+    fetchImpl = fetch,
+  } = {}
 ) => {
   let lastError;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
     try {
-      const response = await fetchImpl(url, {
-        ...options,
-        signal: controller.signal,
+      const res = await executeScheduledAttempt(url, options, {
+        timeoutMs,
+        estimatedTokens,
+        priority,
+        fetchImpl,
       });
-      clearTimeout(timer);
 
-      if (response.ok) {
-        return await response.json();
+      if (res.ok) {
+        return res.data;
       }
 
-      const errorText = await response.text().catch(() => '');
-      const retryable = response.status === 429 || response.status >= 500;
+      const retryable = res.status === 429 || res.status >= 500;
+      const backoffMs = res.backoffMs || Math.min(1000 * 2 ** attempt, 8000);
+      if (res.status === 429) {
+        setEmbeddingCooldown(backoffMs);
+      }
 
       if (!retryable || attempt === maxRetries) {
         const err = new Error(
-          `Embedding API error (${response.status}): ${errorText.slice(0, 200) || response.statusText}`
+          `Embedding API error (${res.status}): ${res.errorText.slice(0, 200) || res.statusText}`
         );
-        err.statusCode = response.status;
+        err.statusCode = res.status;
+        err.retryAfterMs = backoffMs;
         throw err;
       }
 
-      const retryAfterSec = Number(response.headers?.get?.('retry-after'));
-      const backoffMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? retryAfterSec * 1000
-        : Math.min(1000 * 2 ** attempt, 8000);
       await sleep(backoffMs);
     } catch (err) {
-      clearTimeout(timer);
+      if (err instanceof EmbeddingQuotaError) {
+        throw err;
+      }
       lastError = err;
       const isAbort = err.name === 'AbortError';
       const retryable = isAbort || err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT';
@@ -73,7 +143,8 @@ const validateEmbeddingVector = (vector, expectedDimensions) => {
 };
 
 /**
- * Generates embeddings for an array of texts using the configured cloud provider.
+ * Generates embeddings for an array of texts using the configured cloud provider,
+ * with LRU caching, token-aware batching, and centralized priority quota scheduling.
  */
 export const generateEmbeddings = async (
   texts,
@@ -93,11 +164,45 @@ export const generateEmbeddings = async (
     );
   }
 
-  const allVectors = [];
-  const batchSize = Math.max(1, config.batchSize || 20);
+  const preprocessSig = `${config.chunkSize || 1000}:${config.chunkOverlap || 150}`;
+  const results = new Array(texts.length);
+  const missingIndices = [];
+  const missingTexts = [];
 
-  for (let i = 0; i < texts.length; i += batchSize) {
-    const batch = texts.slice(i, i + batchSize);
+  for (let i = 0; i < texts.length; i++) {
+    const key = buildEmbeddingCacheKey({
+      provider: config.embeddingProvider,
+      model: config.embeddingModel,
+      dimensions: config.embeddingDimensions,
+      taskType,
+      preprocessSig,
+      text: texts[i],
+    });
+    const cached = getCachedEmbedding(key);
+    if (cached) {
+      results[i] = cached;
+    } else {
+      missingIndices.push(i);
+      missingTexts.push({ text: texts[i], key });
+    }
+  }
+
+  if (missingTexts.length === 0) {
+    return results;
+  }
+
+  const budget = getEmbeddingBudgetConfig();
+  const priority = taskType === 'RETRIEVAL_QUERY' ? 'high' : 'normal';
+  const batches = packEmbeddingBatches(
+    missingTexts.map((m) => m.text),
+    Math.max(1, config.batchSize || 20),
+    budget.maxBatchTokens
+  );
+
+  let offset = 0;
+  for (const batchObj of batches) {
+    const batch = batchObj.texts;
+    let batchVectors;
 
     if (config.embeddingProvider === 'gemini') {
       const modelPath = config.embeddingModel.startsWith('models/')
@@ -124,7 +229,13 @@ export const generateEmbeddings = async (
           },
           body: JSON.stringify(payload),
         },
-        { timeoutMs: config.requestTimeoutMs, fetchImpl }
+        {
+          timeoutMs: config.requestTimeoutMs,
+          maxRetries: budget.maxRetries,
+          estimatedTokens: batchObj.estimatedTokens,
+          priority,
+          fetchImpl,
+        }
       );
 
       const embeddings = data?.embeddings;
@@ -132,9 +243,9 @@ export const generateEmbeddings = async (
         throw new Error('Unexpected Gemini batchEmbedContents response shape');
       }
 
-      for (const item of embeddings) {
-        allVectors.push(validateEmbeddingVector(item?.values, config.embeddingDimensions));
-      }
+      batchVectors = embeddings.map((item) =>
+        validateEmbeddingVector(item?.values, config.embeddingDimensions)
+      );
     } else if (config.embeddingProvider === 'jina') {
       const url = 'https://api.jina.ai/v1/embeddings';
       const jinaTask = taskType === 'RETRIEVAL_QUERY' ? 'retrieval.query' : 'retrieval.passage';
@@ -155,7 +266,13 @@ export const generateEmbeddings = async (
           },
           body: JSON.stringify(payload),
         },
-        { timeoutMs: config.requestTimeoutMs, fetchImpl }
+        {
+          timeoutMs: config.requestTimeoutMs,
+          maxRetries: budget.maxRetries,
+          estimatedTokens: batchObj.estimatedTokens,
+          priority,
+          fetchImpl,
+        }
       );
 
       const items = data?.data;
@@ -163,13 +280,22 @@ export const generateEmbeddings = async (
         throw new Error('Unexpected Jina embeddings response shape');
       }
 
-      for (const item of items) {
-        allVectors.push(validateEmbeddingVector(item?.embedding, config.embeddingDimensions));
-      }
+      batchVectors = items.map((item) =>
+        validateEmbeddingVector(item?.embedding, config.embeddingDimensions)
+      );
     } else {
       throw new Error(`Unsupported embedding provider: ${config.embeddingProvider}`);
     }
+
+    for (let j = 0; j < batchVectors.length; j++) {
+      const targetPos = offset + j;
+      const origIndex = missingIndices[targetPos];
+      const cacheKey = missingTexts[targetPos].key;
+      results[origIndex] = batchVectors[j];
+      setCachedEmbedding(cacheKey, batchVectors[j]);
+    }
+    offset += batch.length;
   }
 
-  return allVectors;
+  return results;
 };

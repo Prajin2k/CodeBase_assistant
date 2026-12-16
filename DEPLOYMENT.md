@@ -73,8 +73,17 @@ This guide covers deploying **RepoDecode** (*Decode. Understand. Build.*) using 
 - `RAG_CHUNK_SIZE=1000`
 - `RAG_CHUNK_OVERLAP=150`
 - `RAG_TOP_K=5`
+- `GEMINI_EMBED_RPM=60` (provider limit: 100 RPM)
+- `GEMINI_EMBED_TPM=24000` (provider limit: 30,000 TPM)
+- `GEMINI_EMBED_RPD=850` (provider limit: 1,000 RPD, resets midnight PT)
+- `GEMINI_EMBED_CONCURRENCY=1`
+- `GEMINI_EMBED_MIN_INTERVAL_MS=1000`
+- `GEMINI_EMBED_MAX_BATCH_TOKENS=6000`
+- `GEMINI_EMBED_MAX_RETRIES=3`
+- `GEMINI_EMBED_CACHE_MAX=500`
+- `GITHUB_TOKEN` *(optional — Fine-grained PAT with **Public Repositories (read-only)** only, raises GitHub API limit from 60 to 5,000 req/hr)*
 
-> **Note:** Render Free spins down after 15 minutes of inactivity (30–60s cold start on first request). If a background indexing job is interrupted by a restart, use `POST /api/repositories/:id/reindex` to retry.
+> **Note:** Render Free spins down after 15 minutes of inactivity (30–60s cold start on first request). If a background indexing job is interrupted by a restart, use the **Resume Index / Re-index** button or `POST /api/repositories/:id/reindex` to resume incrementally from the last persisted checkpoint.
 
 ---
 
