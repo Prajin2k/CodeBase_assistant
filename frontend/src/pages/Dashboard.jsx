@@ -50,6 +50,7 @@ const Dashboard = () => {
   // Handle GitHub Import
   const handleGithubImport = async (e) => {
     e.preventDefault();
+    if (actionLoading) return;
     setError('');
     
     if (!repoName || !githubUrl) {
@@ -71,11 +72,9 @@ const Dashboard = () => {
 
       const data = await res.json();
       if (res.ok) {
-        // Success
         setShowModal(false);
         resetForm();
         fetchRepositories();
-        // Redirect directly to workspace
         navigate(`/workspace/${data._id}`);
       } else {
         setError(data.message || 'Failed to import repository from GitHub');
@@ -432,7 +431,7 @@ style={{
         ) : (
           <div className="row g-4">
             {filteredRepos.map((repo) => (
-              <div className="col-md-6 col-lg-4" key={repo._id}>
+              <div className="col-12 col-md-6 col-xl-4" key={repo._id}>
                 <div 
                   className="glass-card feature-card-hover p-4 h-100 d-flex flex-column justify-content-between"
                   style={{ cursor: 'pointer', borderRadius: '22px', }}
@@ -480,15 +479,8 @@ style={{
 
       {/* Codebase Upload Modal (Custom Floating UI Box) */}
       {showModal && (
-        <div className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" style={{ backgroundColor: 'rgba(0,0,0,0.65)',backdropFilter: 'blur(8px)', zIndex: 1050 }}>
-          <div className="glass-panel animate-slide-up w-100 dashboard-modal" style={{
-  width: 'min(92vw, 600px)',
-  maxHeight: '90vh',
-  overflowY: 'auto',
-
-  borderRadius: '28px',
-  border: '1px solid var(--border-color-glow)',
-}}>
+        <div className="dashboard-modal-backdrop">
+          <div className="glass-panel animate-slide-up dashboard-modal">
             
             {/* Modal Header */}
             <div className="d-flex justify-content-between align-items-center mb-4">
@@ -497,6 +489,7 @@ style={{
                 onClick={() => setShowModal(false)}
                 className="btn btn-sm btn-outline-secondary border-0 p-1 text-white fs-5"
                 disabled={actionLoading}
+                aria-label="Close modal"
               >
                 <i className="bi bi-x-lg"></i>
               </button>
@@ -576,6 +569,14 @@ style={{
                     disabled={actionLoading}
                   ></textarea>
                 </div>
+                {actionLoading && (
+                  <div className="mb-3" aria-live="polite">
+                    <div className="d-flex justify-content-between text-secondary small mb-1">
+                      <span>Validating repository, fetching files &amp; preparing workspace...</span>
+                    </div>
+                    <div className="indeterminate-bar" />
+                  </div>
+                )}
                 <button
                   type="submit"
                   className="btn btn-primary-glow w-100 py-3 mt-2"
@@ -584,7 +585,7 @@ style={{
                   {actionLoading ? (
                     <>
                       <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                      Importing from GitHub (Fetching files)...
+                      Importing from GitHub...
                     </>
                   ) : (
                     'Import Repository'

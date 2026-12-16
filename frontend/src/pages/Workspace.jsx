@@ -18,6 +18,42 @@ import 'prismjs/components/prism-css';
 import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-markdown';
 import WorkflowDiagram from '../components/WorkflowDiagram';
+import ChatMessageContent from '../components/ChatMessageContent';
+
+const WORKSPACE_PREFS_KEY = 'repodecode.workspace.prefs.v1';
+const DEFAULT_PREFS = {
+  explorerPct: 18,
+  editorPct: 47,
+  chatPct: 35,
+  arrangement: 'explorer-editor-ai', // 'explorer-editor-ai' | 'explorer-ai-editor'
+  leftCollapsed: false,
+  chatCollapsed: false,
+  editorCollapsed: false,
+  maximizedPanel: null, // null | 'editor' | 'chat'
+  editorFontSize: 14,
+  editorWordWrap: 'on',
+  chatFontSize: 15,
+};
+
+const loadWorkspacePrefs = () => {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_PREFS,
+      ...parsed,
+      explorerPct: Number.isFinite(parsed.explorerPct) ? Math.min(35, Math.max(12, parsed.explorerPct)) : DEFAULT_PREFS.explorerPct,
+      editorPct: Number.isFinite(parsed.editorPct) ? Math.min(75, Math.max(25, parsed.editorPct)) : DEFAULT_PREFS.editorPct,
+      chatPct: Number.isFinite(parsed.chatPct) ? Math.min(70, Math.max(20, parsed.chatPct)) : DEFAULT_PREFS.chatPct,
+      chatFontSize: [13, 15, 17].includes(parsed.chatFontSize) ? parsed.chatFontSize : DEFAULT_PREFS.chatFontSize,
+      editorFontSize: Number.isFinite(parsed.editorFontSize) ? Math.min(20, Math.max(12, parsed.editorFontSize)) : DEFAULT_PREFS.editorFontSize,
+      arrangement: parsed.arrangement === 'explorer-ai-editor' ? 'explorer-ai-editor' : 'explorer-editor-ai',
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+};
 
 const Workspace = () => {
   const [workflowData, setWorkflowData] =
@@ -33,10 +69,15 @@ const Workspace = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   
-  // Layout States
-  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  // Layout States (persisted in localStorage)
+  const [layoutPrefs, setLayoutPrefs] = useState(loadWorkspacePrefs);
+  const [draggingHandle, setDraggingHandle] = useState(null);
+  const [isNearBottom, setIsNearBottom] = useState(true);
   const [mobileTab, setMobileTab] = useState('editor'); // 'files' | 'chat' | 'editor' for <1024px
+
+  const leftPanelCollapsed = layoutPrefs.leftCollapsed || layoutPrefs.maximizedPanel === 'editor' || layoutPrefs.maximizedPanel === 'chat';
+  const chatPanelCollapsed = layoutPrefs.chatCollapsed || layoutPrefs.maximizedPanel === 'editor';
+  const rightPanelCollapsed = layoutPrefs.editorCollapsed || layoutPrefs.maximizedPanel === 'chat';
 
   // File explorer states
   const [expandedFolders, setExpandedFolders] = useState({});
@@ -54,8 +95,19 @@ const Workspace = () => {
   const [chatLoading, setChatLoading] = useState(false);
   
   const messagesEndRef = useRef(null);
+  const chatScrollRef = useRef(null);
+  const bodyRef = useRef(null);
+  const codeAreaRef = useRef(null);
   const editorRef = useRef(null);
   const decorationsRef = useRef([]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSPACE_PREFS_KEY, JSON.stringify(layoutPrefs));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [layoutPrefs]);
   // Load Repository & Chat Details
   useEffect(() => {
     const fetchWorkspaceData = async () => {
@@ -126,18 +178,131 @@ if (workflowRes.ok) {
     }
   }, [activeFile]);
 
-  // Recalculate Monaco layout when panels or mobile tabs change
+  // Recalculate Monaco layout when panels, mobile tabs, or container size change
   useEffect(() => {
     const timer = setTimeout(() => {
       editorRef.current?.layout();
     }, 60);
     return () => clearTimeout(timer);
-  }, [mobileTab, leftPanelCollapsed, rightPanelCollapsed, activeFile]);
+  }, [mobileTab, layoutPrefs, activeFile]);
 
-  // Auto Scroll Chat
   useEffect(() => {
+    const el = codeAreaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      editorRef.current?.layout();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeFile]);
+
+  // Auto Scroll Chat only when user is already near the bottom
+  useEffect(() => {
+    if (isNearBottom) {
+      messagesEndRef.current?.scrollIntoView({ behavior: chatLoading ? 'auto' : 'smooth' });
+    }
+  }, [messages, chatLoading, isNearBottom]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsNearBottom(distanceFromBottom < 90);
+  };
+
+  const scrollToLatest = () => {
+    setIsNearBottom(true);
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, chatLoading]);
+  };
+
+  const getPanelOrderAndSizes = () => {
+    const visible = {
+      explorer: !leftPanelCollapsed,
+      editor: !rightPanelCollapsed,
+      chat: !chatPanelCollapsed,
+    };
+    const raw = {
+      explorer: visible.explorer ? layoutPrefs.explorerPct : 0,
+      editor: visible.editor ? layoutPrefs.editorPct : 0,
+      chat: visible.chat ? layoutPrefs.chatPct : 0,
+    };
+    const total = raw.explorer + raw.editor + raw.chat || 100;
+    return {
+      explorerPct: (raw.explorer / total) * 100,
+      editorPct: (raw.editor / total) * 100,
+      chatPct: (raw.chat / total) * 100,
+    };
+  };
+
+  const applyPairResize = (leftKey, rightKey, deltaPct) => {
+    const containerW = bodyRef.current?.getBoundingClientRect().width || 1200;
+    const minPxMap = { explorer: 180, editor: 360, chat: 320 };
+
+    setLayoutPrefs((prev) => {
+      const keyMap = { explorer: 'explorerPct', editor: 'editorPct', chat: 'chatPct' };
+      const lField = keyMap[leftKey];
+      const rField = keyMap[rightKey];
+      const totalPair = prev[lField] + prev[rField];
+      const minLeftPct = Math.min(totalPair * 0.45, (minPxMap[leftKey] / containerW) * 100);
+      const minRightPct = Math.min(totalPair * 0.45, (minPxMap[rightKey] / containerW) * 100);
+
+      let nextLeft = prev[lField] + deltaPct;
+      nextLeft = Math.max(minLeftPct, Math.min(totalPair - minRightPct, nextLeft));
+      const nextRight = totalPair - nextLeft;
+
+      return {
+        ...prev,
+        [lField]: Number(nextLeft.toFixed(2)),
+        [rField]: Number(nextRight.toFixed(2)),
+      };
+    });
+  };
+
+  const startResize = (leftKey, rightKey, e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const containerW = bodyRef.current?.getBoundingClientRect().width || 1200;
+    const keyMap = { explorer: 'explorerPct', editor: 'editorPct', chat: 'chatPct' };
+    const startLeftPct = layoutPrefs[keyMap[leftKey]];
+    const startRightPct = layoutPrefs[keyMap[rightKey]];
+    const totalPair = startLeftPct + startRightPct;
+    const minPxMap = { explorer: 180, editor: 360, chat: 320 };
+    const minLeftPct = Math.min(totalPair * 0.45, (minPxMap[leftKey] / containerW) * 100);
+    const minRightPct = Math.min(totalPair * 0.45, (minPxMap[rightKey] / containerW) * 100);
+
+    setDraggingHandle(`${leftKey}-${rightKey}`);
+
+    const onMove = (moveEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const deltaPct = (dx / containerW) * 100;
+      const clampedLeft = Math.max(minLeftPct, Math.min(totalPair - minRightPct, startLeftPct + deltaPct));
+      const nextRight = totalPair - clampedLeft;
+      setLayoutPrefs((prev) => ({
+        ...prev,
+        [keyMap[leftKey]]: Number(clampedLeft.toFixed(2)),
+        [keyMap[rightKey]]: Number(nextRight.toFixed(2)),
+      }));
+    };
+
+    const onUp = () => {
+      setDraggingHandle(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleResizerKeyDown = (leftKey, rightKey, e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      applyPairResize(leftKey, rightKey, -2);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      applyPairResize(leftKey, rightKey, 2);
+    }
+  };
 useEffect(() => {
   window.workspaceSelectFile = (path) => {
     if (repository && repository.files) {
@@ -217,6 +382,7 @@ useEffect(() => {
     if (!queryText.trim() || chatLoading) return;
 
     setInputMessage('');
+    setIsNearBottom(true);
     setChatLoading(true);
 
     // Add user message locally first for instant reaction
@@ -486,17 +652,6 @@ useEffect(() => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="d-flex justify-content-center align-items-center vh-100 bg-dark-primary text-white">
-        <div className="text-center">
-          <div className="spinner-border text-primary" role="status"></div>
-          <p className="mt-3 text-secondary">Initializing Codebase Sandbox...</p>
-        </div>
-      </div>
-    );
-  }
-
   if (error) {
     return (
       <div className="container mt-5 py-5 text-center bg-dark-primary text-white">
@@ -512,7 +667,22 @@ useEffect(() => {
     );
   }
 
+  if (loading || !repository) {
+    return (
+      <div className="d-flex justify-content-center align-items-center vh-100 bg-dark-primary text-white">
+        <div className="text-center">
+          <div className="spinner-border text-primary" role="status"></div>
+          <p className="mt-3 text-secondary">Initializing Codebase Sandbox...</p>
+        </div>
+      </div>
+    );
+  }
+
   const fileTreeRoot = repository ? buildFileTree(repository.files) : { children: {} };
+  const panelSizes = getPanelOrderAndSizes();
+  const isEditorFirst = layoutPrefs.arrangement === 'explorer-editor-ai';
+  const middleKey = isEditorFirst ? 'editor' : 'chat';
+  const rightKey = isEditorFirst ? 'chat' : 'editor';
 
   return (
    <div className="workspace-shell">
@@ -538,23 +708,64 @@ useEffect(() => {
           </div>
         </div>
 
-        {/* Desktop collapsible toggle status buttons */}
-        <div className="d-none d-lg-flex align-items-center gap-2">
-          <button 
-            onClick={() => setLeftPanelCollapsed(!leftPanelCollapsed)}
+        {/* Desktop workspace layout controls */}
+        <div className="d-none d-lg-flex align-items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs((p) => ({ ...p, leftCollapsed: !p.leftCollapsed, maximizedPanel: null }))}
             className={`btn btn-sm ${leftPanelCollapsed ? 'btn-secondary-outline' : 'btn-dark'} border-0`}
-            title="Toggle File Explorer (Ctrl+B)"
+            title={leftPanelCollapsed ? 'Expand File Explorer' : 'Collapse File Explorer'}
             aria-label="Toggle File Explorer"
           >
             <i className="bi bi-layout-sidebar"></i>
           </button>
-          <button 
-            onClick={() => setRightPanelCollapsed(!rightPanelCollapsed)}
-            className={`btn btn-sm ${rightPanelCollapsed ? 'btn-secondary-outline' : 'btn-dark'} border-0`}
-            title="Toggle Code Editor"
-            aria-label="Toggle Code Editor"
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs((p) => ({ ...p, chatCollapsed: !p.chatCollapsed, maximizedPanel: null }))}
+            className={`btn btn-sm ${chatPanelCollapsed ? 'btn-secondary-outline' : 'btn-dark'} border-0`}
+            title={chatPanelCollapsed ? 'Expand AI Assistant' : 'Collapse AI Assistant'}
+            aria-label="Toggle AI Assistant"
           >
-            <i className="bi bi-layout-sidebar-reverse"></i>
+            <i className="bi bi-chat-square-text"></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs((p) => ({ ...p, maximizedPanel: p.maximizedPanel === 'editor' ? null : 'editor' }))}
+            className={`btn btn-sm ${layoutPrefs.maximizedPanel === 'editor' ? 'btn-primary-glow' : 'btn-dark'} border-0`}
+            title={layoutPrefs.maximizedPanel === 'editor' ? 'Restore Panels' : 'Maximize Code Editor'}
+            aria-label="Maximize Code Editor"
+          >
+            <i className={`bi ${layoutPrefs.maximizedPanel === 'editor' ? 'bi-fullscreen-exit' : 'bi-code-square'}`}></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs((p) => ({ ...p, maximizedPanel: p.maximizedPanel === 'chat' ? null : 'chat' }))}
+            className={`btn btn-sm ${layoutPrefs.maximizedPanel === 'chat' ? 'btn-primary-glow' : 'btn-dark'} border-0`}
+            title={layoutPrefs.maximizedPanel === 'chat' ? 'Restore Panels' : 'Maximize AI Assistant'}
+            aria-label="Maximize AI Assistant"
+          >
+            <i className={`bi ${layoutPrefs.maximizedPanel === 'chat' ? 'bi-fullscreen-exit' : 'bi-stars'}`}></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs((p) => ({
+              ...p,
+              arrangement: p.arrangement === 'explorer-editor-ai' ? 'explorer-ai-editor' : 'explorer-editor-ai',
+            }))}
+            className="btn btn-sm btn-dark border-0"
+            title={`Switch Panel Order (${isEditorFirst ? 'Explorer | AI | Editor' : 'Explorer | Editor | AI'})`}
+            aria-label="Swap Editor and AI Panel Order"
+          >
+            <i className="bi bi-arrow-left-right"></i>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutPrefs(DEFAULT_PREFS)}
+            className="btn btn-sm btn-dark border-0"
+            title="Reset Default Workspace Layout"
+            aria-label="Reset Workspace Layout"
+          >
+            <i className="bi bi-arrow-counterclockwise"></i>
           </button>
         </div>
       </header>
@@ -591,13 +802,18 @@ useEffect(() => {
       </div>
 
       {/* Main Workspace Body */}
-      <div className="workspace-body">
+      <div className="workspace-body" ref={bodyRef}>
         
-        {/* LEFT PANEL: File Explorer */}
+        {/* PANEL: File Explorer */}
         {!leftPanelCollapsed && (
           <div
             className={`workspace-sidebar animate-fade-in ${mobileTab === 'files' ? 'workspace-pane-active' : ''}`}
-            style={{ background: 'rgba(10,15,25,0.92)' }}
+            style={{
+              background: 'rgba(10,15,25,0.92)',
+              order: 1,
+              flex: `0 0 ${panelSizes.explorerPct}%`,
+              width: `${panelSizes.explorerPct}%`,
+            }}
           >
             <div className="p-3 border-bottom border-secondary-subtle" style={{ borderColor: 'var(--border-color)' }}>
               <span className="text-muted uppercase fw-bold small text-gradient-primary">Workspace Tree</span>
@@ -636,18 +852,59 @@ useEffect(() => {
           </div>
         )}
 
-        {/* CENTER PANEL: AI Chat Interface */}
+        {/* Resizer 1: Explorer <-> Middle Panel */}
+        {!leftPanelCollapsed && ((isEditorFirst && !rightPanelCollapsed) || (!isEditorFirst && !chatPanelCollapsed)) && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize file explorer panel"
+            tabIndex={0}
+            className={`workspace-resizer ${draggingHandle === `explorer-${middleKey}` ? 'dragging' : ''}`}
+            style={{ order: 2 }}
+            onPointerDown={(e) => startResize('explorer', middleKey, e)}
+            onKeyDown={(e) => handleResizerKeyDown('explorer', middleKey, e)}
+          />
+        )}
+
+        {/* PANEL: AI Chat Interface */}
+        {!chatPanelCollapsed && (
         <div
           className={`workspace-chat ${mobileTab === 'chat' ? 'workspace-pane-active' : ''}`}
+          style={{
+            order: isEditorFirst ? 5 : 3,
+            flex: `0 0 ${panelSizes.chatPct}%`,
+            width: `${panelSizes.chatPct}%`,
+            '--chat-font-size': `${layoutPrefs.chatFontSize}px`,
+          }}
         >
           {/* Agent Mode / Activity Selector */}
-          <div className="px-3 py-2 bg-dark-secondary border-bottom agent-mode-bar" style={{ borderColor: 'var(--border-color)' }}>
-            <div className="d-flex align-items-center gap-2">
-              <span className="position-relative d-flex" style={{ width: '10px', height: '10px' }}>
-                <span className="animate-ping position-absolute inline-flex h-100 w-100 rounded-circle bg-success opacity-75"></span>
-                <span className="relative inline-flex rounded-circle h-3 w-3 bg-success" style={{ width: '10px', height: '10px' }}></span>
-              </span>
-              <span className="text-secondary small fw-medium text-nowrap">Agent:</span>
+          <div className="px-3 py-2 bg-dark-secondary border-bottom agent-mode-bar" style={{ borderColor: 'var(--border-color)', flexShrink: 0 }}>
+            <div className="d-flex align-items-center justify-content-between w-100 gap-2 flex-wrap">
+              <div className="d-flex align-items-center gap-2">
+                <span className="position-relative d-flex" style={{ width: '9px', height: '9px' }}>
+                  <span className="animate-ping position-absolute inline-flex h-100 w-100 rounded-circle bg-success opacity-75"></span>
+                  <span className="relative inline-flex rounded-circle bg-success" style={{ width: '9px', height: '9px' }}></span>
+                </span>
+                <span className="text-secondary small fw-medium text-nowrap">Agent</span>
+              </div>
+              <div className="d-flex align-items-center gap-1" role="group" aria-label="Chat font size">
+                {[
+                  { label: 'S', size: 13 },
+                  { label: 'M', size: 15 },
+                  { label: 'L', size: 17 },
+                ].map((opt) => (
+                  <button
+                    key={opt.size}
+                    type="button"
+                    onClick={() => setLayoutPrefs((p) => ({ ...p, chatFontSize: opt.size }))}
+                    className={`ai-codeblock-btn ${layoutPrefs.chatFontSize === opt.size ? 'active' : ''}`}
+                    title={`Chat font size ${opt.size}px`}
+                    aria-label={`Set chat font size ${opt.label}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             
             <div className="agent-mode-group" role="group" aria-label="AI Agent Mode">
@@ -695,17 +952,13 @@ useEffect(() => {
           </div>
 
           {/* Messages Scroller */}
-         <div
-  className="flex-grow-1 overflow-auto p-4 d-flex flex-column gap-3"
-  style={{
-    minHeight: 0,
-    minWidth: 0,
-    overflowY: 'auto',
-    overflowX: 'hidden',
-  }}
->
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            className="workspace-chat-messages"
+          >
             {messages.length === 0 ? (
-              <div className="text-center my-auto px-4 py-5">
+              <div className="text-center my-auto px-3 py-4">
                 <i className="bi bi-stars text-gradient-primary display-4 mb-3 d-block"></i>
                 <h4 className="text-white">Workspace AI Assistant</h4>
                 <p className="text-secondary mx-auto mb-4" style={{ maxWidth: '400px' }}>
@@ -734,9 +987,13 @@ useEffect(() => {
                         className={`chat-bubble ${isAssistant ? 'chat-bubble-assistant text-start' : 'chat-bubble-user align-self-end text-end'}`}
                       >
                         {isAssistant ? (
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                            {msg.text}
-                          </ReactMarkdown>
+                          <ChatMessageContent
+                            text={msg.text}
+                            onSelectFile={(filePath) => {
+                              const matched = repository.files?.find((f) => f.path === filePath);
+                              if (matched) handleOpenFile(matched);
+                            }}
+                          />
                         ) : (
                           msg.text
                         )}
@@ -754,11 +1011,16 @@ useEffect(() => {
                 <span className="text-secondary small">Agent is scanning file tree...</span>
               </div>
             )}
+            {!isNearBottom && messages.length > 0 && (
+              <button type="button" onClick={scrollToLatest} className="chat-jump-btn">
+                <i className="bi bi-arrow-down me-1"></i> Jump to latest
+              </button>
+            )}
             <div ref={messagesEndRef} />
           </div>
 
           {/* Form message input */}
-          <form onSubmit={handleSendMessage} className="p-3 border-top bg-dark-secondary" style={{ borderColor: 'var(--border-color)' }}>
+          <form onSubmit={handleSendMessage} className="p-3 border-top bg-dark-secondary" style={{ borderColor: 'var(--border-color)', flexShrink: 0 }}>
             <div className="d-flex gap-2">
               <input
                 type="text"
@@ -778,6 +1040,21 @@ useEffect(() => {
             </div>
           </form>
         </div>
+        )}
+
+        {/* Resizer 2: Middle <-> Right Panel */}
+        {!chatPanelCollapsed && !rightPanelCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and AI panels"
+            tabIndex={0}
+            className={`workspace-resizer ${draggingHandle === `${middleKey}-${rightKey}` ? 'dragging' : ''}`}
+            style={{ order: 4 }}
+            onPointerDown={(e) => startResize(middleKey, rightKey, e)}
+            onKeyDown={(e) => handleResizerKeyDown(middleKey, rightKey, e)}
+          />
+        )}
 {showWorkflow && workflowData && (
   <div
     style={{
@@ -831,9 +1108,16 @@ useEffect(() => {
 
   </div>
 )}
-        {/* RIGHT PANEL: Code Preview Panel */}
+        {/* PANEL: Code Preview Panel */}
         {!rightPanelCollapsed && (
-          <div className={`workspace-editor animate-fade-in ${mobileTab === 'editor' ? 'workspace-pane-active' : ''}`}>
+          <div
+            className={`workspace-editor animate-fade-in ${mobileTab === 'editor' ? 'workspace-pane-active' : ''}`}
+            style={{
+              order: isEditorFirst ? 3 : 5,
+              flex: `0 0 ${panelSizes.editorPct}%`,
+              width: `${panelSizes.editorPct}%`,
+            }}
+          >
             
             {/* Editor Tabs bar */}
             <div className="editor-tabs-bar" style={{ whiteSpace: 'nowrap' }}>
@@ -903,6 +1187,26 @@ useEffect(() => {
   </div>
 
   <button 
+    type="button"
+    onClick={() => setLayoutPrefs((p) => ({ ...p, editorWordWrap: p.editorWordWrap === 'on' ? 'off' : 'on' }))}
+    className={`btn btn-xs py-1 px-2 ${layoutPrefs.editorWordWrap === 'on' ? 'btn-dark' : 'btn-secondary-outline'}`}
+    style={{ fontSize: '0.75rem' }}
+    title="Toggle Editor Word Wrap"
+  >
+    Wrap: {layoutPrefs.editorWordWrap === 'on' ? 'On' : 'Off'}
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setLayoutPrefs((p) => ({ ...p, editorFontSize: p.editorFontSize >= 18 ? 12 : p.editorFontSize + 2 }))}
+    className="btn btn-xs btn-secondary-outline py-1 px-2"
+    style={{ fontSize: '0.75rem' }}
+    title="Cycle Editor Font Size"
+  >
+    {layoutPrefs.editorFontSize}px
+  </button>
+
+  <button
     onClick={handleSaveFile}
     disabled={savingFile || !(activeFile.path in dirtyFiles)}
     className={`btn btn-xs py-1 px-2 d-flex align-items-center gap-1 ${
@@ -927,6 +1231,7 @@ useEffect(() => {
 
                   {/* Pre/Code Scroll View */}
                   <div
+  ref={codeAreaRef}
   className="flex-grow-1 position-relative overflow-hidden code-area p-0"
   style={{
     minWidth: 0,
@@ -957,13 +1262,13 @@ useEffect(() => {
                       
   options={{
     minimap: { enabled: true },
-    fontSize: 14,
+    fontSize: layoutPrefs.editorFontSize,
     fontFamily: 'JetBrains Mono',
     smoothScrolling: true,
     scrollBeyondLastLine: false,
     readOnly: false,
     automaticLayout: true,
-    wordWrap: 'on',
+    wordWrap: layoutPrefs.editorWordWrap,
     find: {
       addExtraSpaceOnTop: false,
     },

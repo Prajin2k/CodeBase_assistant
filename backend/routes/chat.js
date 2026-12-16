@@ -10,7 +10,8 @@ import { generateWorkflow } from '../services/workflowService.js';
 import {
   analyzeProjectHealth
 } from '../services/projectHealthService.js';
-import askGroq, { streamGroq } from '../utils/aiService.js';
+import askGroq, { streamGroq, getGroqModels } from '../utils/aiService.js';
+import { allocateRequestBudget } from '../utils/tokenBudget.js';
 import buildRepositoryContext from '../utils/contextBuilder.js';
 import { retrieveRelevantContext, reindexFileRAG } from '../rag/ragPipeline.js';
 import {
@@ -509,13 +510,13 @@ ${analysis.recommendations.length
   }
 
   if (targetFile) {
+    const priorHistory = chatSession.messages.slice(-10);
     chatSession.messages.push({ sender: 'user', text: message });
     await chatSession.save();
 
     const aiResponse =
       await askGroq({
-        message: `
-Analyze this file naturally like a senior software engineer.
+        message: `Analyze this file naturally like a senior software engineer.
 
 Explain:
 - what the file does
@@ -526,20 +527,11 @@ Explain:
 - important functions/hooks
 - architectural purpose
 
-Keep the explanation natural and developer-friendly.
-Avoid rigid section formatting unless necessary.
-
-FILE NAME:
-${targetFile.name}
-
-FILE PATH:
-${targetFile.path}
-
-CODE:
-${targetFile.content}
-`,
-        context: '',
-        agentMode
+FILE NAME: ${targetFile.name}
+FILE PATH: ${targetFile.path}`,
+        context: `FILE: ${targetFile.path}\nLANGUAGE: ${targetFile.language || 'text'}\n${targetFile.content || ''}`,
+        agentMode,
+        historyMessages: priorHistory
       });
 
     chatSession.messages.push({
@@ -554,6 +546,7 @@ ${targetFile.content}
 }
 if (isSimpleQuery) {
 
+  const priorHistory = chatSession.messages.slice(-10);
   chatSession.messages.push({
     sender: 'user',
     text: message
@@ -564,14 +557,16 @@ if (isSimpleQuery) {
   const { context } =
     buildRepositoryContext(
       repository,
-      message
+      message,
+      { maxContextTokens: 2400 }
     );
 
   const aiResponse =
     await askGroq({
       message,
       context,
-      agentMode
+      agentMode,
+      historyMessages: priorHistory
     });
 
   chatSession.messages.push({
@@ -639,6 +634,7 @@ ${activeFile.content}
 }
     if (isCodeGeneration) {
 
+  const priorHistory = chatSession.messages.slice(-10);
   chatSession.messages.push({
     sender: 'user',
     text: message
@@ -649,14 +645,16 @@ ${activeFile.content}
   const { context } =
     buildRepositoryContext(
       repository,
-      message
+      message,
+      { maxContextTokens: 2400 }
     );
 
   const aiResponse =
     await askGroq({
       message,
       context,
-      agentMode: 'generator'
+      agentMode: 'generator',
+      historyMessages: priorHistory
     });
 
   chatSession.messages.push({
@@ -700,7 +698,16 @@ ${activeFile.content}
       }
     });
 
-    const retrieval = await retrieveRelevantContext(repository, repoFiles, message);
+    const { chatModel } = getGroqModels();
+    const preflightBudget = allocateRequestBudget({
+      model: chatModel,
+      userMessage: message,
+    });
+    const priorHistory = chatSession.messages.slice(-13, -1);
+
+    const retrieval = await retrieveRelevantContext(repository, repoFiles, message, {
+      maxContextTokens: preflightBudget.contextBudget,
+    });
 
     const headerBanner =
       retrieval.mode === 'semantic_rag'
@@ -723,6 +730,8 @@ ${activeFile.content}
       message,
       context: retrieval.context,
       agentMode: agentMode || 'developer',
+      model: chatModel,
+      historyMessages: priorHistory,
       signal: abortController.signal,
       onChunk: (token) => {
         if (!res.writableEnded) {
@@ -748,17 +757,20 @@ ${activeFile.content}
 
   } catch (error) {
     console.error('Streaming error:', error);
+    const safeErrorMessage =
+      error?.userMessage ||
+      'The AI service is temporarily unable to process this request. Please try a more specific question or try again shortly.';
     try {
       if (res.headersSent) {
-        res.write(`data: ${JSON.stringify({ chunk: `⚠️ **Error:** ${error.message}` })}\n\n`);
+        res.write(`data: ${JSON.stringify({ chunk: `\n\n⚠️ **Error:** ${safeErrorMessage}` })}\n\n`);
         res.write('data: [DONE]\n\n');
         res.end();
       } else {
-        return res.status(500).json({ message: error.message });
+        return res.status(error?.statusCode || 500).json({ message: safeErrorMessage });
       }
     } catch (e) {
       if (!res.headersSent) {
-        return res.status(500).json({ message: error.message });
+        return res.status(500).json({ message: safeErrorMessage });
       }
     }
   } finally {
