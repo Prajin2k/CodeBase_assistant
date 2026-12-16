@@ -21,6 +21,7 @@ import {
 } from '../utils/fileSecurity.js';
 import { indexRepositoryRAG } from '../rag/ragPipeline.js';
 import { deleteRepoChunks } from '../rag/vectorStore.js';
+import { fetchGitHubApi } from '../utils/githubClient.js';
 
 const router = express.Router();
 
@@ -302,31 +303,18 @@ router.post('/import-github', protect, githubImportLimiter, async (req, res) => 
 
     await enforceUserRepoQuota(req.user._id);
 
-    const repoInfoRes = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}`, {
-      headers: { 'User-Agent': 'AI-Codebase-Assistant-App' },
-    });
-
-    if (!repoInfoRes.ok) {
-      return res.status(400).json({
-        message: `GitHub Repository not found or is private. Status: ${repoInfoRes.status}`,
+    const repoInfo = await fetchGitHubApi(`https://api.github.com/repos/${owner}/${repo}`);
+    if (repoInfo.private === true) {
+      return res.status(403).json({
+        message: 'Private repositories are not supported. Only public GitHub repositories can be imported.',
       });
     }
 
-    const repoInfo = await repoInfoRes.json();
     const branch = repoInfo.default_branch || 'main';
 
-    const treeRes = await fetchWithTimeout(
-      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-      { headers: { 'User-Agent': 'AI-Codebase-Assistant-App' } }
+    const treeData = await fetchGitHubApi(
+      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`
     );
-
-    if (!treeRes.ok) {
-      return res.status(400).json({
-        message: 'Failed to retrieve repository tree structure from GitHub.',
-      });
-    }
-
-    const treeData = await treeRes.json();
 
     const fileNodes = (treeData.tree || []).filter((node) => {
       if (node.type !== 'blob') return false;
