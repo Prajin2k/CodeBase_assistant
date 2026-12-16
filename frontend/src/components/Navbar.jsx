@@ -19,7 +19,7 @@ const Navbar = () => {
       <div className="container">
         <Link className="navbar-brand d-flex align-items-center fw-bold fs-4 text-gradient-primary" to="/">
           <i className="bi bi-box-seam-fill me-2 fs-3"></i>
-          CodePilot AI
+          RepoDecode
         </Link>
         
         <button

@@ -1,6 +1,6 @@
-# Deployment Guide — AI Codebase Assistant (₹0/month Free Tier)
+# Deployment Guide — RepoDecode (₹0/month Free Tier)
 
-This guide covers deploying **AI Codebase Assistant** using free-tier cloud services:
+This guide covers deploying **RepoDecode** (*Decode. Understand. Build.*) using free-tier cloud services:
 - **Frontend:** Vercel Free Hobby
 - **Backend:** Render Free Web Service (Node.js)
 - **Database & Vector Storage:** MongoDB Atlas Free (M0)
@@ -62,7 +62,7 @@ This guide covers deploying **AI Codebase Assistant** using free-tier cloud serv
 - `NODE_ENV=production`
 - `MONGODB_URI`
 - `JWT_SECRET` (strong 32+ character random string)
-- `FRONTEND_URL` (your Vercel URL, e.g., `https://your-app.vercel.app`)
+- `FRONTEND_URL` (production Vercel URL: `https://repodecode.vercel.app`)
 - `GROQ_API_KEY`
 - `GROQ_MODEL=openai/gpt-oss-20b`
 - `GROQ_CODE_MODEL=openai/gpt-oss-120b`
@@ -88,4 +88,4 @@ This guide covers deploying **AI Codebase Assistant** using free-tier cloud serv
 - **SPA Routing:** Configured in `frontend/vercel.json` (rewrites routes to `/index.html` while preserving static `/assets/`).
 
 ### Required Vercel Environment Variables
-- `VITE_API_URL=https://<your-render-service>.onrender.com`
+- `VITE_API_URL=https://codebase-assistant-z8jh.onrender.com`

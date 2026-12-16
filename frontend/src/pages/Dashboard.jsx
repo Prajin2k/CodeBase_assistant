@@ -313,25 +313,25 @@ paddingBottom: '2rem',
   }}
 >
         {/* Upper stats banner */}
-        <div className="row g-4 mb-5">
+        <div className="row g-3 g-md-4 mb-5">
           <div className="col-6 col-lg-3">
-            <div className="glass-card feature-card-hover p-4 text-center">
+            <div className="glass-card feature-card-hover p-3 p-md-4 text-center h-100">
               <span className="small fw-bold text-uppercase"
 style={{
   color: 'rgba(255,255,255,0.72)',
   letterSpacing: '1px',
 }}>Active Repos</span>
-              <h2 className="text-white fw-extrabold mt-1">{repositories.length}</h2>
+              <h2 className="text-white fw-extrabold mt-1 mb-0">{repositories.length}</h2>
             </div>
           </div>
-          <div className="col-md-3">
-            <div className="glass-card feature-card-hover p-4 text-center">
+          <div className="col-6 col-lg-3">
+            <div className="glass-card feature-card-hover p-3 p-md-4 text-center h-100">
               <span className="small fw-bold text-uppercase"
 style={{
   color: 'rgba(255,255,255,0.72)',
   letterSpacing: '1px',
 }}>Code Files Indexed</span>
-              <h2 className="text-gradient-primary fw-extrabold mt-1">
+              <h2 className="text-gradient-primary fw-extrabold mt-1 mb-0">
                 {
   repositories.reduce(
     (acc, curr) =>
@@ -342,30 +342,30 @@ style={{
               </h2>
             </div>
           </div>
-          <div className="col-md-3">
-            <div className="glass-card feature-card-hover p-4 text-center">
+          <div className="col-6 col-lg-3">
+            <div className="glass-card feature-card-hover p-3 p-md-4 text-center h-100">
               <span className="small fw-bold text-uppercase"
 style={{
   color: 'rgba(255,255,255,0.72)',
   letterSpacing: '1px',
-}}>GitHub Imports {repositories.filter(r => r.source === 'github').length}</span>
+}}>GitHub Imports</span>
               <h2
-  className="fw-extrabold mt-1"
+  className="fw-extrabold mt-1 mb-0"
   style={{ color: '#a78bfa' }}
 >
   {repositories.filter(r => r.source === 'github').length}
 </h2>
             </div>
           </div>
-          <div className="col-md-3">
-            <div className="glass-card feature-card-hover p-4 text-center">
+          <div className="col-6 col-lg-3">
+            <div className="glass-card feature-card-hover p-3 p-md-4 text-center h-100">
               <span className="small fw-bold text-uppercase"
 style={{
   color: 'rgba(255,255,255,0.72)',
   letterSpacing: '1px',
-}}>Local Uploads {repositories.filter(r => r.source === 'upload').length}</span>
+}}>Local Uploads</span>
               <h2
-  className="fw-extrabold mt-1"
+  className="fw-extrabold mt-1 mb-0"
   style={{ color: '#34d399' }}
 >
   {repositories.filter(r => r.source === 'upload').length}
@@ -456,7 +456,7 @@ style={{
                       </button>
                     </div>
 
-                    <h4 className="text-white fw-bold mb-3">{repo.name}</h4>
+                    <h4 className="text-white fw-bold mb-3 text-truncate" title={repo.name}>{repo.name}</h4>
                     <p className="text-secondary small mb-3 text-line-clamp-2" style={{ minHeight: '38px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                       {repo.description || 'No description provided.'}
                     </p>

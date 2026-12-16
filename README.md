@@ -1,18 +1,19 @@
-# 💻CodeBase Assistant
+# 💻 RepoDecode — AI Codebase Intelligence
 
-An AI-powered software engineering assistant that helps developers understand, analyze, visualize, and interact with large codebases using Retrieval-Augmented Generation (RAG), Large Language Models (LLMs), and modern web technologies.
+> **Decode. Understand. Build.**  
+> An AI-powered codebase intelligence platform for understanding, visualizing, debugging and refactoring software repositories.
 
 ![React](https://img.shields.io/badge/Frontend-React-blue)
 ![Node.js](https://img.shields.io/badge/Backend-Node.js-success)
-![Python](https://img.shields.io/badge/AI-Python-yellow)
-![MongoDB](https://img.shields.io/badge/Database-MongoDB-green)
-![LangChain](https://img.shields.io/badge/LangChain-RAG-orange)
+![MongoDB](https://img.shields.io/badge/Database-MongoDB_Atlas-green)
+![Groq](https://img.shields.io/badge/AI-Groq-orange)
+![Gemini](https://img.shields.io/badge/Embeddings-Google_Gemini-purple)
 
 ---
 
 # 📖 Overview
 
-AI CodeBase Assistant is a full-stack AI application that enables developers to explore and understand software projects more efficiently. It indexes source code, generates vector embeddings, retrieves relevant context using Retrieval-Augmented Generation (RAG), and answers development-related questions using Large Language Models.
+RepoDecode is a full-stack AI codebase intelligence platform that enables developers to explore and understand software projects more efficiently. It indexes source code, generates vector embeddings via Google Gemini, retrieves relevant context using a native Node.js Retrieval-Augmented Generation (RAG) pipeline backed by MongoDB Atlas, and answers development-related questions using Groq LLMs.
 
 The platform also visualizes repository workflows, dependency relationships, and project architecture, making onboarding and maintenance significantly easier.
 

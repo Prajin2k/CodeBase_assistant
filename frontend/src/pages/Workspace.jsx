@@ -36,6 +36,7 @@ const Workspace = () => {
   // Layout States
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [mobileTab, setMobileTab] = useState('editor'); // 'files' | 'chat' | 'editor' for <1024px
 
   // File explorer states
   const [expandedFolders, setExpandedFolders] = useState({});
@@ -124,6 +125,14 @@ if (workflowRes.ok) {
       Prism.highlightAll();
     }
   }, [activeFile]);
+
+  // Recalculate Monaco layout when panels or mobile tabs change
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      editorRef.current?.layout();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [mobileTab, leftPanelCollapsed, rightPanelCollapsed, activeFile]);
 
   // Auto Scroll Chat
   useEffect(() => {
@@ -300,6 +309,7 @@ useEffect(() => {
       setOpenTabs([...openTabs, file]);
     }
     setActiveFile(file);
+    setMobileTab('editor');
   };
 
   // Close file tab helper
@@ -505,49 +515,36 @@ useEffect(() => {
   const fileTreeRoot = repository ? buildFileTree(repository.files) : { children: {} };
 
   return (
-   <div
-  className="bg-dark-primary d-flex flex-column"
-  style={{
-    height: '100dvh',
-    overflow: 'hidden',
-    paddingTop: '72px',
-  }}
->
-      
+   <div className="workspace-shell">
       {/* Workspace Subheader */}
-      <header className="glass-panel border-bottom py-2 px-3 d-flex align-items-center justify-content-between" style={{
-  position: 'fixed',
-  top: 0,
-  left: 0,
-  right: 0,
-  height: '72px',
-  zIndex: 9999,
-
-  backdropFilter: 'blur(14px)',
-
-  background: '#020817',
-
-  borderBottom:
-    '1px solid rgba(255,255,255,0.08)',
-}}>
-        <div className="d-flex align-items-center gap-3">
-          <Link to="/dashboard" className="btn btn-sm btn-secondary-outline px-2 py-1.5" title="Exit to dashboard">
+      <header
+        className="glass-panel border-bottom py-2 px-3 d-flex align-items-center justify-content-between workspace-header"
+        style={{
+          zIndex: 30,
+          backdropFilter: 'blur(14px)',
+          background: '#020817',
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
+        }}
+      >
+        <div className="d-flex align-items-center gap-2 gap-md-3 min-w-0">
+          <Link to="/dashboard" className="btn btn-sm btn-secondary-outline px-2 py-1" title="Exit to dashboard" aria-label="Back to dashboard">
             <i className="bi bi-chevron-left"></i>
           </Link>
-          <div>
-            <h5 className="text-white fw-semibold mb-0 text-truncate" style={{ maxWidth: '250px' }}>{repository.name}</h5>
-            <span className="text-muted small" style={{ fontSize: '0.75rem' }}>
+          <div className="min-w-0">
+            <h5 className="text-white fw-semibold mb-0 text-truncate" style={{ maxWidth: 'min(48vw, 280px)' }}>{repository.name}</h5>
+            <span className="text-muted small d-block text-truncate" style={{ fontSize: '0.75rem' }}>
               <i className="bi bi-git me-1"></i> {repository.source === 'github' ? 'main' : 'local-workspace'}
             </span>
           </div>
         </div>
 
-        {/* Collapsible toggle status buttons */}
-        <div className="d-flex align-items-center gap-2">
+        {/* Desktop collapsible toggle status buttons */}
+        <div className="d-none d-lg-flex align-items-center gap-2">
           <button 
             onClick={() => setLeftPanelCollapsed(!leftPanelCollapsed)}
             className={`btn btn-sm ${leftPanelCollapsed ? 'btn-secondary-outline' : 'btn-dark'} border-0`}
             title="Toggle File Explorer (Ctrl+B)"
+            aria-label="Toggle File Explorer"
           >
             <i className="bi bi-layout-sidebar"></i>
           </button>
@@ -555,32 +552,53 @@ useEffect(() => {
             onClick={() => setRightPanelCollapsed(!rightPanelCollapsed)}
             className={`btn btn-sm ${rightPanelCollapsed ? 'btn-secondary-outline' : 'btn-dark'} border-0`}
             title="Toggle Code Editor"
+            aria-label="Toggle Code Editor"
           >
             <i className="bi bi-layout-sidebar-reverse"></i>
           </button>
         </div>
       </header>
 
+      {/* Mobile / Tablet Pane Switcher (<1024px) */}
+      <div className="workspace-mobile-tabs" role="tablist" aria-label="Workspace panels">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'files'}
+          onClick={() => setMobileTab('files')}
+          className={`btn btn-sm flex-fill ${mobileTab === 'files' ? 'btn-primary-glow' : 'btn-secondary-outline'}`}
+        >
+          <i className="bi bi-folder2-open me-1"></i> Files
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'editor'}
+          onClick={() => setMobileTab('editor')}
+          className={`btn btn-sm flex-fill ${mobileTab === 'editor' ? 'btn-primary-glow' : 'btn-secondary-outline'}`}
+        >
+          <i className="bi bi-code-slash me-1"></i> Editor
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'chat'}
+          onClick={() => setMobileTab('chat')}
+          className={`btn btn-sm flex-fill ${mobileTab === 'chat' ? 'btn-primary-glow' : 'btn-secondary-outline'}`}
+        >
+          <i className="bi bi-stars me-1"></i> AI Chat
+        </button>
+      </div>
+
       {/* Main Workspace Body */}
-    <div
- className="d-flex flex-grow-1"
- style={{
-   overflow: 'hidden',
-   minHeight: 0,
-   minWidth: 0,
- }}
->
+      <div className="workspace-body">
         
         {/* LEFT PANEL: File Explorer */}
         {!leftPanelCollapsed && (
-          <div className="sidebar-panel d-flex flex-column animate-fade-in" style={{
-  flex: '0 0 18%',
-  minWidth: '220px',
-  maxWidth: '320px',
-  overflow: 'hidden',
-  minHeight: 0,
-  background: 'rgba(10,15,25,0.92)',
-}}>
+          <div
+            className={`workspace-sidebar animate-fade-in ${mobileTab === 'files' ? 'workspace-pane-active' : ''}`}
+            style={{ background: 'rgba(10,15,25,0.92)' }}
+          >
             <div className="p-3 border-bottom border-secondary-subtle" style={{ borderColor: 'var(--border-color)' }}>
               <span className="text-muted uppercase fw-bold small text-gradient-primary">Workspace Tree</span>
               <div className="input-group input-group-sm mt-2 border rounded border-secondary-subtle" style={{ borderColor: 'var(--border-color)' }}>
@@ -620,23 +638,19 @@ useEffect(() => {
 
         {/* CENTER PANEL: AI Chat Interface */}
         <div
-  className="d-flex flex-column flex-grow-1 bg-dark-primary border-end border-start"
-  style={{
-    borderColor: 'var(--border-color)',
-    minWidth: 0,
-  }}
->
+          className={`workspace-chat ${mobileTab === 'chat' ? 'workspace-pane-active' : ''}`}
+        >
           {/* Agent Mode / Activity Selector */}
-          <div className="d-flex align-items-center justify-content-between px-3 py-2 bg-dark-secondary border-bottom" style={{ borderColor: 'var(--border-color)' }}>
+          <div className="px-3 py-2 bg-dark-secondary border-bottom agent-mode-bar" style={{ borderColor: 'var(--border-color)' }}>
             <div className="d-flex align-items-center gap-2">
               <span className="position-relative d-flex" style={{ width: '10px', height: '10px' }}>
                 <span className="animate-ping position-absolute inline-flex h-100 w-100 rounded-circle bg-success opacity-75"></span>
                 <span className="relative inline-flex rounded-circle h-3 w-3 bg-success" style={{ width: '10px', height: '10px' }}></span>
               </span>
-              <span className="text-secondary small fw-medium">AI Agent Mode:</span>
+              <span className="text-secondary small fw-medium text-nowrap">Agent:</span>
             </div>
             
-            <div className="btn-group" role="group">
+            <div className="agent-mode-group" role="group" aria-label="AI Agent Mode">
               <button 
                 type="button" 
                 className={`btn btn-xs py-1 px-2.5 small border-0 text-white ${agentMode === 'developer' ? 'bg-primary-glow' : 'bg-dark-hover'}`}
@@ -819,17 +833,13 @@ useEffect(() => {
 )}
         {/* RIGHT PANEL: Code Preview Panel */}
         {!rightPanelCollapsed && (
-          <div className="d-flex flex-column bg-dark-secondary animate-fade-in"style={{
-  flex: '0 0 42%',
-  minWidth: 0,
-  maxWidth: '55%',
-  overflow: 'hidden',
-}}>
+          <div className={`workspace-editor animate-fade-in ${mobileTab === 'editor' ? 'workspace-pane-active' : ''}`}>
             
             {/* Editor Tabs bar */}
-            <div className="d-flex align-items-center bg-dark-primary border-bottom overflow-x-auto" style={{ height: '40px', whiteSpace: 'nowrap', borderColor: 'var(--border-color)' }}>
+            <div className="editor-tabs-bar" style={{ whiteSpace: 'nowrap' }}>
               {openTabs.map((tab) => {
                 const isActive = activeFile && activeFile._id === tab._id;
+                const isTabDirty = tab.path in dirtyFiles;
                 return (
                   <div 
                     key={tab._id}
@@ -838,11 +848,12 @@ useEffect(() => {
                     style={{ height: '40px' }}
                   >
                     <i className="bi bi-file-code text-gradient-primary"></i>
-                    <span className="text-truncate" style={{ maxWidth: '120px' }}>{tab.name}</span>
+                    <span className="text-truncate" style={{ maxWidth: '120px' }}>{tab.name}{isTabDirty ? ' ●' : ''}</span>
                     <button 
                       onClick={(e) => handleCloseTab(tab._id, e)}
                       className="btn btn-xs text-secondary border-0 p-0 hover-text-white"
                       style={{ background: 'transparent', fontSize: '0.75rem' }}
+                      aria-label={`Close ${tab.name}`}
                     >
                       <i className="bi bi-x-lg"></i>
                     </button>
@@ -855,23 +866,18 @@ useEffect(() => {
             </div>
 
             {/* Code Content Area */}
-            <div className="flex-grow-1 bg-dark-primary position-relative overflow-hidden">
+            <div className="flex-grow-1 bg-dark-primary position-relative overflow-hidden" style={{ minHeight: 0, minWidth: 0 }}>
               {activeFile ? (
-                <div className="h-100 d-flex flex-column justify-content-between">
+                <div className="h-100 d-flex flex-column">
                   {/* File Metadata Info */}
-                  <div className="d-flex align-items-center justify-content-between px-3 py-2 bg-dark-secondary border-bottom" style={{ borderColor: 'var(--border-color)', height: '40px' }}>
-                    <span className="text-secondary small font-monospace">
+                  <div className="editor-toolbar">
+                    <span className="text-secondary small font-monospace text-truncate" style={{ maxWidth: 'min(45vw, 240px)' }} title={activeFile.path}>
                       {activeFile.path}
                     </span>
-                    <div className="d-flex align-items-center gap-2">
+                    <div className="editor-toolbar-actions">
 
   <div
-    className="d-flex align-items-center px-2 rounded-3"
-    style={{
-      background: 'rgba(255,255,255,0.06)',
-      height: '30px',
-      width: '180px',
-    }}
+    className="d-flex align-items-center px-2 rounded-3 editor-search-box"
   >
     <i
       className="bi bi-search me-2"
@@ -921,14 +927,15 @@ useEffect(() => {
 
                   {/* Pre/Code Scroll View */}
                   <div
-  className="flex-grow-1 overflow-auto code-area p-0"
+  className="flex-grow-1 position-relative overflow-hidden code-area p-0"
   style={{
     minWidth: 0,
+    minHeight: 0,
   }}
 >
                     <Editor
                       beforeMount={(monaco) => {
-  monaco.editor.defineTheme('codepilot-dark', {
+  monaco.editor.defineTheme('repodecode-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [],
@@ -937,6 +944,7 @@ useEffect(() => {
 }}
                       onMount={(editor) => {
   editorRef.current = editor;
+  setTimeout(() => editor.layout(), 50);
 }}
   height="100%"
   path={activeFile.path}

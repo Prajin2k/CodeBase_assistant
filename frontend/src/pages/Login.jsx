@@ -6,6 +6,7 @@ import Navbar from '../components/Navbar';
 const Login = () => {
   const [emailOrUsername, setEmailOrUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -118,15 +119,25 @@ height: 'min(420px, 70vw)',
                       Password
                     </label>
                   </div>
-                  <input
-                    type="password"
-                    id="password-input"
-                    className="form-control form-control-custom"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  <div className="position-relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      id="password-input"
+                      className="form-control form-control-custom pe-5"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-secondary px-3 text-decoration-none"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      <i className={`bi ${showPassword ? 'bi-eye-slash' : 'bi-eye'}`}></i>
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -151,7 +162,7 @@ height: 'min(420px, 70vw)',
 
               <div className="text-center mt-4">
                 <p className="text-secondary small mb-0">
-                  New to CodePilot AI?{' '}
+                  New to RepoDecode?{' '}
                   <Link to="/register" className="text-gradient-primary fw-semibold text-decoration-none">
                     Create an account
                   </Link>

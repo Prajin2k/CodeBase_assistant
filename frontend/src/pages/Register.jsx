@@ -8,6 +8,7 @@ const Register = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { register } = useAuth();
@@ -140,15 +141,25 @@ height: 'min(420px, 70vw)',
                   <label className="form-label-custom" htmlFor="password-input">
                     Password
                   </label>
-                  <input
-                    type="password"
-                    id="password-input"
-                    className="form-control form-control-custom"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  <div className="position-relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      id="password-input"
+                      className="form-control form-control-custom pe-5"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="btn btn-link position-absolute top-50 end-0 translate-middle-y text-secondary px-3 text-decoration-none"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      <i className={`bi ${showPassword ? 'bi-eye-slash' : 'bi-eye'}`}></i>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mb-4">
@@ -156,7 +167,7 @@ height: 'min(420px, 70vw)',
                     Confirm Password
                   </label>
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     id="confirm-password-input"
                     className="form-control form-control-custom"
                     placeholder="••••••••"
@@ -185,7 +196,7 @@ height: 'min(420px, 70vw)',
 
               <div className="text-center mt-4">
                 <p className="text-secondary small mb-0">
-                  Already have an CodePilot AI account?{' '}
+                  Already have a RepoDecode account?{' '}
                   <Link to="/login" className="text-gradient-primary fw-semibold text-decoration-none">
                     Sign In
                   </Link>

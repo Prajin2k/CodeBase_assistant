@@ -9,7 +9,7 @@ const [demoInput, setDemoInput] = useState('');
 const [demoMessages, setDemoMessages] = useState([
   {
     sender: 'assistant',
-    text: 'Welcome to CodePilot AI. Ask anything about your repository.',
+    text: 'Welcome to RepoDecode. Ask anything about your repository.',
   },
 ]);
   const demoScenarios = {
@@ -82,7 +82,7 @@ height: 'min(420px, 70vw)',
   }}
 ></div>
         <span className="badge rounded-pill px-3 py-2 mb-3" style={{ background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.2)', color: 'var(--color-primary)' }}>
-          <i className="bi bi-stars me-1"></i> AI-Powered Code Intelligence Platform
+          <i className="bi bi-stars me-1"></i> RepoDecode · Decode. Understand. Build.
         </span>
         <h1
   className="fw-extrabold text-white mb-3 lh-sm"
@@ -126,14 +126,14 @@ height: 'min(420px, 70vw)',
               `,
           }}>
               {/* Fake Workspace Header */}
-              <div className="d-flex align-items-center justify-content-between bg-dark-secondary px-3 py-2 border-bottom border-secondary-subtle" style={{ borderColor: 'var(--border-color)' }}>
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 bg-dark-secondary px-3 py-2 border-bottom border-secondary-subtle" style={{ borderColor: 'var(--border-color)' }}>
                 <div className="d-flex align-items-center gap-2">
                   <span className="bg-danger rounded-circle" style={{ width: '10px', height: '10px' }}></span>
                   <span className="bg-warning rounded-circle" style={{ width: '10px', height: '10px' }}></span>
                   <span className="bg-success rounded-circle" style={{ width: '10px', height: '10px' }}></span>
-                  <span className="text-gradient-primary fw-bold ms-2 fs-6" style={{ fontFamily: 'var(--font-mono)' }}>CodePilot AI</span>
+                  <span className="text-gradient-primary fw-bold ms-2 fs-6" style={{ fontFamily: 'var(--font-mono)' }}>RepoDecode</span>
                 </div>
-                <div className="d-flex align-items-center gap-2">
+                <div className="d-flex flex-wrap align-items-center gap-2">
                   <button 
                     onClick={() => {
   setActiveDemo('explain');
@@ -320,12 +320,12 @@ height: 'min(420px, 70vw)',
     {[
       'React',
       'Node.js',
-      'MongoDB',
-      'ChromaDB',
+      'MongoDB Atlas',
+      'Vector Search',
       'Groq LLM',
-      'RAG Pipeline',
+      'Node RAG Pipeline',
       'Bootstrap 5',
-      'HuggingFace Embeddings'
+      'Gemini Embeddings'
     ].map((tech, index) => (
       <div key={index} className="col-6 col-md-3">
         <div className="glass-card text-center p-4 feature-card-hover">
@@ -337,10 +337,11 @@ height: 'min(420px, 70vw)',
 </section>
 
       {/* Footer */}
-      <footer className="container mt-5 pt-5 border-top border-secondary-subtle text-center text-secondary" style={{ borderColor: 'var(--border-color) !important', fontSize: '0.85rem' }}>
+      <footer className="container mt-auto py-4 border-top border-secondary-subtle text-center text-secondary" style={{ borderColor: 'var(--border-color) !important', fontSize: '0.85rem' }}>
+        <p className="mb-1 fw-semibold text-light">RepoDecode — Decode. Understand. Build.</p>
         <p className="mb-0">
-  Built for developers who want AI-native code intelligence.
-</p>
+          An AI-powered codebase intelligence platform for understanding, visualizing, debugging and refactoring software repositories.
+        </p>
       </footer>
     </div>
   );
