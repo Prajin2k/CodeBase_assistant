@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import BrandLogo from '../components/BrandLogo';
 
 const Home = () => {
   const [activeDemo, setActiveDemo] = useState('explain');
@@ -131,7 +132,7 @@ height: 'min(420px, 70vw)',
                   <span className="bg-danger rounded-circle" style={{ width: '10px', height: '10px' }}></span>
                   <span className="bg-warning rounded-circle" style={{ width: '10px', height: '10px' }}></span>
                   <span className="bg-success rounded-circle" style={{ width: '10px', height: '10px' }}></span>
-                  <span className="text-gradient-primary fw-bold ms-2 fs-6" style={{ fontFamily: 'var(--font-mono)' }}>RepoDecode</span>
+                  <BrandLogo variant="compact" size="xs" className="ms-2" />
                 </div>
                 <div className="d-flex flex-wrap align-items-center gap-2">
                   <button 
@@ -338,9 +339,24 @@ height: 'min(420px, 70vw)',
 
       {/* Footer */}
       <footer className="container mt-auto py-4 border-top border-secondary-subtle text-center text-secondary" style={{ borderColor: 'var(--border-color) !important', fontSize: '0.85rem' }}>
-        <p className="mb-1 fw-semibold text-light">RepoDecode — Decode. Understand. Build.</p>
-        <p className="mb-0">
+        <div className="d-flex justify-content-center mb-2">
+          <BrandLogo variant="full" size="sm" />
+        </div>
+        <p className="mb-2">
           An AI-powered codebase intelligence platform for understanding, visualizing, debugging and refactoring software repositories.
+        </p>
+        <p className="mb-0 text-muted" style={{ fontSize: '0.8rem' }}>
+          Built by{' '}
+          <a
+            href="https://prajindev.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-decoration-none fw-semibold"
+            style={{ color: '#818cf8' }}
+          >
+            Prajin M
+          </a>{' '}
+          — Software &amp; AI Developer
         </p>
       </footer>
     </div>

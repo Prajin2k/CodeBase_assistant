@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import AuthLayout from '../components/AuthLayout';
+import BrandLogo from '../components/BrandLogo';
 
 const Login = () => {
   const [emailOrUsername, setEmailOrUsername] = useState('');
@@ -35,7 +36,9 @@ const Login = () => {
   return (
     <AuthLayout variant="login">
       <div className="text-center mb-4">
-        <i className="bi bi-stars text-gradient-primary fs-2 d-block mb-2"></i>
+        <div className="d-flex justify-content-center mb-3">
+          <BrandLogo variant="full" size="md" animated />
+        </div>
         <h2 className="auth-heading text-white mb-2">Welcome Back</h2>
         <p className="auth-subtitle text-secondary mb-0">
           Sign in to continue exploring your RepoDecode workspace.

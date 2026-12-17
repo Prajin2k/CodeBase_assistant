@@ -239,11 +239,9 @@ This project strengthened my understanding of:
 
 # 👨‍💻 Author
 
-**Prajin M**
+Built by **Prajin M** — Software & AI Developer
 
-Computer Science Engineering Student
-
-GitHub: https://github.com/Prajin2k
+Portfolio: [prajindev.vercel.app](https://prajindev.vercel.app/)
 
 ---
 

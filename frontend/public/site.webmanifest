@@ -1,0 +1,23 @@
+{
+  "name": "RepoDecode — AI Codebase Intelligence",
+  "short_name": "RepoDecode",
+  "description": "An AI-powered codebase intelligence platform for understanding, visualizing, debugging and refactoring software repositories.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050816",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

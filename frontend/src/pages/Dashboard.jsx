@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, apiUrl } from '../config/api';
 import Navbar from '../components/Navbar';
+import BrandLogo from '../components/BrandLogo';
 
 const Dashboard = () => {
   const [repositories, setRepositories] = useState([]);
@@ -409,14 +410,16 @@ style={{
         {/* Main List Grid */}
         {loading ? (
           <div className="text-center py-5">
-            <div className="spinner-border text-primary" role="status">
-              <span className="visually-hidden">Loading repositories...</span>
+            <div className="d-flex justify-content-center" role="status" aria-label="Loading repositories">
+              <BrandLogo variant="symbol" size="lg" loading />
             </div>
             <p className="text-secondary mt-3">Fetching database entries...</p>
           </div>
         ) : filteredRepos.length === 0 ? (
           <div className="glass-card p-5 text-center my-4">
-            <i className="bi bi-stars text-muted display-4 mb-3 d-block"></i>
+            <div className="d-flex justify-content-center mb-3">
+              <BrandLogo variant="symbol" size="lg" animated />
+            </div>
             <h4 className="text-white">Start Your First AI Workspace</h4>
             <p className="text-secondary mx-auto mb-4" style={{ maxWidth: '450px' }}>
              Import a GitHub repository or upload local source files to start interacting with your codebase using AI-powered retrieval.

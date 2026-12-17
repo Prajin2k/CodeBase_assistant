@@ -1141,3 +1141,177 @@ textarea:focus-visible {
     display: flex !important;
   }
 }
+
+/* ==========================================================================
+   RepoDecode Brand Logo & Animations
+   ========================================================================== */
+.rd-brand {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.1;
+  user-select: none;
+  text-decoration: none;
+}
+
+.rd-brand__svg {
+  flex-shrink: 0;
+  display: block;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+.rd-brand__text {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.rd-brand__wordmark {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  background: linear-gradient(135deg, #9381ff 0%, #6d86f5 55%, #56a8f5 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.rd-brand__tagline {
+  margin-top: 0.2rem;
+  font-family: var(--font-sans);
+  font-weight: 400;
+  color: #8b95a5;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.rd-brand--light .rd-brand__wordmark {
+  background: linear-gradient(135deg, #6d28d9 0%, #4f46e5 55%, #0284c7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.rd-brand--light .rd-brand__tagline {
+  color: #64748b;
+}
+
+@media (prefers-color-scheme: light) {
+  .rd-brand--auto .rd-brand__wordmark {
+    background: linear-gradient(135deg, #6d28d9 0%, #4f46e5 55%, #0284c7 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .rd-brand--auto .rd-brand__tagline {
+    color: #64748b;
+  }
+}
+
+.rd-cube {
+  transform-origin: 32px 32px;
+}
+
+.rd-node {
+  transform-origin: 32px 32.2px;
+  transition: transform 0.28s ease, opacity 0.28s ease;
+}
+
+.rd-code-symbol {
+  transform-origin: 32px 20px;
+  transition: transform 0.28s ease, opacity 0.28s ease;
+}
+
+/* Smooth hover micro-interaction */
+.rd-brand:hover .rd-brand__svg,
+a:hover > .rd-brand .rd-brand__svg {
+  transform: translateY(-1px) scale(1.03);
+}
+
+.rd-brand:hover .rd-node,
+a:hover > .rd-brand .rd-node {
+  transform: scale(1.16);
+}
+
+/* Subtle interactive & loading animations */
+@keyframes rd-cube-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-1.8px);
+  }
+}
+
+@keyframes rd-node-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes rd-outline-shimmer {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes rd-loading-cube {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.03);
+    opacity: 1;
+  }
+}
+
+.rd-brand--animated .rd-cube {
+  animation: rd-cube-float 4.8s ease-in-out infinite;
+}
+
+.rd-brand--animated .rd-node {
+  animation: rd-node-pulse 3.2s ease-in-out infinite;
+}
+
+.rd-brand--animated .rd-cube__outline {
+  animation: rd-outline-shimmer 4s ease-in-out infinite;
+}
+
+.rd-brand--loading .rd-cube {
+  animation: rd-loading-cube 1.6s ease-in-out infinite;
+}
+
+.rd-brand--loading .rd-node {
+  animation: rd-node-pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-brand__svg,
+  .rd-node,
+  .rd-code-symbol {
+    transition: none !important;
+  }
+  .rd-brand--animated .rd-cube,
+  .rd-brand--animated .rd-node,
+  .rd-brand--animated .rd-cube__outline,
+  .rd-brand--loading .rd-cube,
+  .rd-brand--loading .rd-node {
+    animation: none !important;
+  }
+  .rd-brand:hover .rd-brand__svg,
+  a:hover > .rd-brand .rd-brand__svg,
+  .rd-brand:hover .rd-node,
+  a:hover > .rd-brand .rd-node {
+    transform: none !important;
+  }
+}

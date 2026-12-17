@@ -19,6 +19,7 @@ import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-markdown';
 import WorkflowDiagram from '../components/WorkflowDiagram';
 import ChatMessageContent from '../components/ChatMessageContent';
+import BrandLogo from '../components/BrandLogo';
 
 const WORKSPACE_PREFS_KEY = 'repodecode.workspace.prefs.v1';
 const DEFAULT_PREFS = {
@@ -698,7 +699,9 @@ useEffect(() => {
     return (
       <div className="container mt-5 py-5 text-center bg-dark-primary text-white">
         <div className="alert alert-danger py-4 border-0 bg-danger bg-opacity-10 text-danger rounded">
-          <i className="bi bi-exclamation-octagon display-5 d-block mb-3"></i>
+          <div className="d-flex justify-content-center mb-3">
+            <BrandLogo variant="symbol" size="md" />
+          </div>
           <h4>Workspace Error</h4>
           <p>{error}</p>
           <Link to="/dashboard" className="btn btn-secondary-outline mt-3">
@@ -712,8 +715,10 @@ useEffect(() => {
   if (loading || !repository) {
     return (
       <div className="d-flex justify-content-center align-items-center vh-100 bg-dark-primary text-white">
-        <div className="text-center">
-          <div className="spinner-border text-primary" role="status"></div>
+        <div className="text-center" role="status" aria-label="Initializing Codebase Sandbox">
+          <div className="d-flex justify-content-center">
+            <BrandLogo variant="symbol" size="lg" loading />
+          </div>
           <p className="mt-3 text-secondary">Initializing Codebase Sandbox...</p>
         </div>
       </div>
@@ -741,6 +746,9 @@ useEffect(() => {
         <div className="d-flex align-items-center gap-2 gap-md-3 min-w-0">
           <Link to="/dashboard" className="btn btn-sm btn-secondary-outline px-2 py-1" title="Exit to dashboard" aria-label="Back to dashboard">
             <i className="bi bi-chevron-left"></i>
+          </Link>
+          <Link to="/dashboard" className="d-none d-sm-inline-flex align-items-center" title="RepoDecode Dashboard" aria-label="RepoDecode Dashboard">
+            <BrandLogo variant="symbol" size="xs" />
           </Link>
           <div className="min-w-0">
             <div className="d-flex align-items-center gap-2">

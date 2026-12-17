@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import BrandLogo from './BrandLogo';
 
 const Navbar = () => {
   const { user, logout } = useAuth();
@@ -17,9 +18,8 @@ const Navbar = () => {
   return (
     <nav className="navbar navbar-expand-lg navbar-dark sticky-top glass-panel py-3">
       <div className="container">
-        <Link className="navbar-brand d-flex align-items-center fw-bold fs-4 text-gradient-primary" to="/">
-          <i className="bi bi-box-seam-fill me-2 fs-3"></i>
-          RepoDecode
+        <Link className="navbar-brand d-flex align-items-center" to="/" aria-label="RepoDecode Home">
+          <BrandLogo variant="compact" size="md" animated />
         </Link>
         
         <button
