@@ -1,7 +1,15 @@
 {
+  "headers": [
+    {
+      "source": "/(login|register|dashboard|workspace|workspace/.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico|favicon-96x96\\.png|favicon-192x192\\.png|favicon-512x512\\.png|apple-touch-icon\\.png|og-image\\.png|site\\.webmanifest).*)",
+      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico|favicon-96x96\\.png|favicon-192x192\\.png|favicon-512x512\\.png|apple-touch-icon\\.png|og-image\\.png|site\\.webmanifest|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

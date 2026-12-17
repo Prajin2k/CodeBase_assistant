@@ -3,6 +3,8 @@
 > **Decode. Understand. Build.**  
 > An AI-powered codebase intelligence platform for understanding, visualizing, debugging and refactoring software repositories.
 
+**Live Application:** [https://repodecode.vercel.app/](https://repodecode.vercel.app/) · **GitHub:** [https://github.com/Prajin2k/RepoDecode](https://github.com/Prajin2k/RepoDecode)
+
 ![React](https://img.shields.io/badge/Frontend-React-blue)
 ![Node.js](https://img.shields.io/badge/Backend-Node.js-success)
 ![MongoDB](https://img.shields.io/badge/Database-MongoDB_Atlas-green)
@@ -241,7 +243,9 @@ This project strengthened my understanding of:
 
 Built by **Prajin M** — Software & AI Developer
 
-Portfolio: [prajindev.vercel.app](https://prajindev.vercel.app/)
+- **Portfolio:** [https://prajindev.vercel.app/](https://prajindev.vercel.app/)
+- **GitHub:** [https://github.com/Prajin2k](https://github.com/Prajin2k)
+- **LinkedIn:** [https://www.linkedin.com/in/prajin2k/](https://www.linkedin.com/in/prajin2k/)
 
 ---
 
