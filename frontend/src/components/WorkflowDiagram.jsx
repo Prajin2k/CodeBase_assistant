@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -32,10 +32,32 @@ const WorkflowDiagram = memo(({ nodes, edges }) => {
   const safeNodes = useMemo(() => (Array.isArray(nodes) ? nodes : EMPTY_ARRAY), [nodes]);
   const safeEdges = useMemo(() => (Array.isArray(edges) ? edges : EMPTY_ARRAY), [edges]);
   const isLargeGraph = safeNodes.length > 35;
-  const showMiniMap = safeNodes.length <= 60;
+  const [miniMapOpen, setMiniMapOpen] = useState(() => safeNodes.length <= 60);
+
+  useEffect(() => {
+    setMiniMapOpen(safeNodes.length <= 60);
+  }, [safeNodes.length]);
 
   return (
     <div style={CONTAINER_STYLE}>
+      <button
+        type="button"
+        onClick={() => setMiniMapOpen((prev) => !prev)}
+        className="btn btn-xs btn-secondary-outline"
+        style={{
+          position: 'absolute',
+          top: '12px',
+          right: '12px',
+          zIndex: 10,
+          fontSize: '0.75rem',
+          padding: '4px 10px',
+          background: 'rgba(15, 23, 42, 0.85)',
+        }}
+        title={miniMapOpen ? 'Hide MiniMap' : 'Show MiniMap'}
+      >
+        {miniMapOpen ? 'Hide MiniMap' : 'Show MiniMap'}
+      </button>
+
       <ReactFlowProvider>
         <ReactFlow
           nodes={safeNodes}
@@ -50,7 +72,7 @@ const WorkflowDiagram = memo(({ nodes, edges }) => {
         >
           <Background gap={20} size={1} />
           <Controls />
-          {showMiniMap && <MiniMap />}
+          {miniMapOpen && <MiniMap />}
         </ReactFlow>
       </ReactFlowProvider>
     </div>

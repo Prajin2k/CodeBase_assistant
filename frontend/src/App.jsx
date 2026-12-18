@@ -101,6 +101,10 @@ const RouteSeo = () => {
 };
 
 function App() {
+  useEffect(() => {
+    import('bootstrap/dist/js/bootstrap.bundle.min.js').catch(() => {});
+  }, []);
+
   return (
     <AuthProvider>
       <Toaster position="top-right" />

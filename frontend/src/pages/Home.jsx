@@ -62,7 +62,7 @@ const handleDemoSend = () => {
 
       {/* Hero Section */}
       <section
-        className="container text-center animate-fade-in"
+        className="container text-center"
         style={{
           paddingTop: 'clamp(5rem, 8vw, 7rem)',
 paddingBottom: 'clamp(3rem, 6vw, 5rem)',

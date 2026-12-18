@@ -11,11 +11,26 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          monaco: ['@monaco-editor/react'],
-          reactflow: ['reactflow'],
-          markdown: ['react-markdown', 'remark-gfm'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (
+            id.includes('/react/') ||
+            id.includes('\\react\\') ||
+            id.includes('/react-dom/') ||
+            id.includes('\\react-dom\\') ||
+            id.includes('/react-router') ||
+            id.includes('\\react-router') ||
+            id.includes('/scheduler/') ||
+            id.includes('\\scheduler\\')
+          ) {
+            return 'vendor';
+          }
+          if (id.includes('reactflow') || id.includes('@reactflow')) {
+            return 'reactflow';
+          }
+          if (id.includes('@monaco-editor')) {
+            return 'monaco';
+          }
         },
       },
     },

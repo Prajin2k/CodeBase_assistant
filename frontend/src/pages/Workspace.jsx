@@ -742,6 +742,27 @@ useEffect(() => {
     }
   };
 
+  const hasUnsavedChanges = Object.keys(dirtyFiles).length > 0;
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const handleExitDashboard = useCallback(
+    (e) => {
+      if (hasUnsavedChanges && !window.confirm('You have unsaved file edits. Discard changes and return to Dashboard?')) {
+        e.preventDefault();
+      }
+    },
+    [hasUnsavedChanges]
+  );
+
   const fileTreeRoot = useMemo(
     () => (repository?.files ? buildFileTree(repository.files, deferredFileSearch) : { children: {} }),
     [repository?.files, deferredFileSearch]
@@ -795,10 +816,10 @@ useEffect(() => {
         }}
       >
         <div className="d-flex align-items-center gap-2 gap-md-3 min-w-0">
-          <Link to="/dashboard" className="btn btn-sm btn-secondary-outline px-2 py-1" title="Exit to dashboard" aria-label="Back to dashboard">
+          <Link to="/dashboard" onClick={handleExitDashboard} className="btn btn-sm btn-secondary-outline px-2 py-1" title="Exit to dashboard" aria-label="Back to dashboard">
             <i className="bi bi-chevron-left"></i>
           </Link>
-          <Link to="/dashboard" className="d-none d-sm-inline-flex align-items-center" title="RepoDecode Dashboard" aria-label="RepoDecode Dashboard">
+          <Link to="/dashboard" onClick={handleExitDashboard} className="d-none d-sm-inline-flex align-items-center" title="RepoDecode Dashboard" aria-label="RepoDecode Dashboard">
             <BrandLogo variant="symbol" size="xs" />
           </Link>
           <div className="min-w-0">
