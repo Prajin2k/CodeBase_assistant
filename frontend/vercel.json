@@ -9,7 +9,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico|favicon-96x96\\.png|favicon-192x192\\.png|favicon-512x512\\.png|apple-touch-icon\\.png|og-image\\.png|site\\.webmanifest|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!assets/|favicon\\.svg|favicon\\.ico|favicon-96x96\\.png|favicon-192x192\\.png|favicon-512x512\\.png|apple-touch-icon\\.png|og-image\\.png|site\\.webmanifest|robots\\.txt|sitemap\\.xml|google677a61f04be6063b\\.html).*)",
       "destination": "/index.html"
     }
   ]
