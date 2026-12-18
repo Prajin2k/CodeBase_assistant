@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+
+const REMARK_PLUGINS = [remarkGfm];
 
 const parseRetrievalHeader = (rawText = '') => {
   const match = rawText.match(
@@ -23,7 +25,7 @@ const parseRetrievalHeader = (rawText = '') => {
   };
 };
 
-const CodeBlock = ({ language, codeText }) => {
+const CodeBlock = memo(({ language, codeText }) => {
   const [copied, setCopied] = useState(false);
   const [wrapped, setWrapped] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -102,10 +104,35 @@ const CodeBlock = ({ language, codeText }) => {
       )}
     </>
   );
+});
+
+CodeBlock.displayName = 'CodeBlock';
+
+const MARKDOWN_COMPONENTS = {
+  code({ className, children, ...props }) {
+    const match = /language-(\w+)/.exec(className || '');
+    const rawCode = String(children).replace(/\n$/, '');
+    const isBlock = Boolean(match) || rawCode.includes('\n');
+    if (!isBlock) {
+      return (
+        <code className="ai-inline-code" {...props}>
+          {children}
+        </code>
+      );
+    }
+    return <CodeBlock language={match ? match[1] : ''} codeText={rawCode} />;
+  },
+  table({ children }) {
+    return (
+      <div className="ai-table-scroll">
+        <table>{children}</table>
+      </div>
+    );
+  },
 };
 
-const ChatMessageContent = ({ text, onSelectFile }) => {
-  const { retrieval, body } = parseRetrievalHeader(text);
+const ChatMessageContent = memo(({ text, onSelectFile }) => {
+  const { retrieval, body } = useMemo(() => parseRetrievalHeader(text), [text]);
 
   return (
     <div className="ai-markdown-body">
@@ -147,34 +174,15 @@ const ChatMessageContent = ({ text, onSelectFile }) => {
       )}
 
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          code({ className, children, ...props }) {
-            const match = /language-(\w+)/.exec(className || '');
-            const rawCode = String(children).replace(/\n$/, '');
-            const isBlock = Boolean(match) || rawCode.includes('\n');
-            if (!isBlock) {
-              return (
-                <code className="ai-inline-code" {...props}>
-                  {children}
-                </code>
-              );
-            }
-            return <CodeBlock language={match ? match[1] : ''} codeText={rawCode} />;
-          },
-          table({ children }) {
-            return (
-              <div className="ai-table-scroll">
-                <table>{children}</table>
-              </div>
-            );
-          },
-        }}
+        remarkPlugins={REMARK_PLUGINS}
+        components={MARKDOWN_COMPONENTS}
       >
         {body}
       </ReactMarkdown>
     </div>
   );
-};
+});
+
+ChatMessageContent.displayName = 'ChatMessageContent';
 
 export default ChatMessageContent;

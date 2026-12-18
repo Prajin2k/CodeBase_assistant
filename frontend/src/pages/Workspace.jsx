@@ -1,25 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo, useDeferredValue, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../config/api';
 import toast from 'react-hot-toast';
 import Navbar from '../components/Navbar';
-import Prism from 'prismjs';
-import 'prismjs/themes/prism-tomorrow.css';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import Editor from '@monaco-editor/react';
-// Custom syntax highlighting languages support for Prism
-import 'prismjs/components/prism-javascript';
-import 'prismjs/components/prism-jsx';
-import 'prismjs/components/prism-typescript';
-import 'prismjs/components/prism-python';
-import 'prismjs/components/prism-css';
-import 'prismjs/components/prism-json';
-import 'prismjs/components/prism-markdown';
-import WorkflowDiagram from '../components/WorkflowDiagram';
-import ChatMessageContent from '../components/ChatMessageContent';
 import BrandLogo from '../components/BrandLogo';
+
+const Editor = lazy(() => import('@monaco-editor/react'));
+const WorkflowDiagram = lazy(() => import('../components/WorkflowDiagram'));
+const ChatMessageContent = lazy(() => import('../components/ChatMessageContent'));
 
 const WORKSPACE_PREFS_KEY = 'repodecode.workspace.prefs.v1';
 const DEFAULT_PREFS = {
@@ -101,6 +90,9 @@ const Workspace = () => {
   const codeAreaRef = useRef(null);
   const editorRef = useRef(null);
   const decorationsRef = useRef([]);
+  const chatAbortRef = useRef(null);
+  const chatInFlightRef = useRef(false);
+  const deferredFileSearch = useDeferredValue(fileSearchQuery);
 
   useEffect(() => {
     try {
@@ -109,44 +101,57 @@ const Workspace = () => {
       // Ignore storage quota errors
     }
   }, [layoutPrefs]);
-  // Load Repository & Chat Details
+  // Load Repository & Chat Details (parallelized + abort-safe + state reset on repo switch)
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    // Reset previous repository state to avoid retaining stale graph/editor/chat memory
+    setLoading(true);
+    setError('');
+    setRepository(null);
+    setWorkflowData(null);
+    setShowWorkflow(false);
+    setOpenTabs([]);
+    setActiveFile(null);
+    setDirtyFiles({});
+    setMessages([]);
+    decorationsRef.current = [];
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+    }
+    chatInFlightRef.current = false;
+
     const fetchWorkspaceData = async () => {
       try {
-        // Fetch Repo
-        const repoRes = await apiFetch(`/api/repositories/${repoId}`, {
-          headers: getAuthHeaders(),
-        });
+        const [repoRes, chatRes] = await Promise.all([
+          apiFetch(`/api/repositories/${repoId}`, {
+            headers: getAuthHeaders(),
+            signal: controller.signal,
+          }),
+          apiFetch(`/api/chat/${repoId}`, {
+            headers: getAuthHeaders(),
+            signal: controller.signal,
+          }).catch(() => null),
+        ]);
+
+        if (!active) return;
+
         if (repoRes.status === 404) {
-  navigate('/dashboard');
-  return;
-}
+          navigate('/dashboard');
+          return;
+        }
 
-if (!repoRes.ok) {
-  throw new Error('Failed to load codebase. Check access permissions.');
-}
+        if (!repoRes.ok) {
+          throw new Error('Failed to load codebase. Check access permissions.');
+        }
+
         const repoData = await repoRes.json();
+        if (!active) return;
 
-setRepository(repoData);
-       const workflowRes = await apiFetch(
-  `/api/repositories/${repoId}/workflow`,
-  {
-    method: 'GET',
-    headers: {
-      ...getAuthHeaders(),
-      'Content-Type': 'application/json'
-    }
-  }
-);
+        setRepository(repoData);
 
-if (workflowRes.ok) {
-  const workflow = await workflowRes.json();
-
-  console.log('Workflow Loaded:', workflow);
-
-  setWorkflowData(workflow);
-}
-        // Auto-open README.md or first file if available
         if (repoData.files && repoData.files.length > 0) {
           const readmeFile = repoData.files.find(f => f.name.toLowerCase() === 'readme.md');
           const defaultFile = readmeFile || repoData.files[0];
@@ -154,30 +159,55 @@ if (workflowRes.ok) {
           setActiveFile(defaultFile);
         }
 
-        // Fetch Chat History
-        const chatRes = await apiFetch(`/api/chat/${repoId}`, {
-          headers: getAuthHeaders(),
-        });
-        if (chatRes.ok) {
+        if (chatRes && chatRes.ok) {
           const chatData = await chatRes.json();
-          setMessages(chatData.messages || []);
+          if (active) {
+            setMessages(chatData.messages || []);
+          }
         }
       } catch (err) {
+        if (err?.name === 'AbortError' || !active) return;
         setError(err.message || 'Error configuring workspace.');
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
     fetchWorkspaceData();
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+      }
+      editorRef.current = null;
+      decorationsRef.current = [];
+    };
   }, [repoId]);
 
-  // Trigger Prism highlighting whenever active file changes
+  // Fetch workflow lazily only when workflow modal is opened and not yet populated
   useEffect(() => {
-    if (activeFile) {
-      Prism.highlightAll();
-    }
-  }, [activeFile]);
+    if (!showWorkflow || workflowData || !repoId) return;
+    const controller = new AbortController();
+    apiFetch(`/api/repositories/${repoId}/workflow`, {
+      method: 'GET',
+      headers: {
+        ...getAuthHeaders(),
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((wf) => {
+        if (wf) setWorkflowData(wf);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [showWorkflow, workflowData, repoId]);
 
   // Recalculate Monaco layout when panels, mobile tabs, or container size change
   useEffect(() => {
@@ -380,7 +410,11 @@ useEffect(() => {
   const handleSendMessage = async (e, textOverride = '') => {
     if (e) e.preventDefault();
     const queryText = textOverride || inputMessage;
-    if (!queryText.trim() || chatLoading) return;
+    if (!queryText.trim() || chatLoading || chatInFlightRef.current) return;
+
+    chatInFlightRef.current = true;
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
 
     setInputMessage('');
     setIsNearBottom(true);
@@ -393,6 +427,7 @@ useEffect(() => {
       const response = await apiFetch(`/api/chat/${repoId}`, {
         method: 'POST',
         headers: getAuthHeaders(),
+        signal: controller.signal,
         body: JSON.stringify({
           message: queryText,
           agentMode: agentMode,
@@ -460,24 +495,35 @@ useEffect(() => {
         }
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       console.error(err);
       setMessages(prev => [
         ...prev,
         { sender: 'assistant', text: `⚠️ **Error:** ${err.message || 'Connection lost. Verify server state.'}`, createdAt: new Date() }
       ]);
     } finally {
+      chatInFlightRef.current = false;
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
       setChatLoading(false);
     }
   };
 
   // Open file helper
-  const handleOpenFile = (file) => {
-    if (!openTabs.find(t => t._id === file._id)) {
-      setOpenTabs([...openTabs, file]);
-    }
+  const handleOpenFile = useCallback((file) => {
+    setOpenTabs((prev) => (prev.find((t) => t._id === file._id) ? prev : [...prev, file]));
     setActiveFile(file);
     setMobileTab('editor');
-  };
+  }, []);
+
+  const handleSelectCitationFile = useCallback(
+    (filePath) => {
+      const matched = repository?.files?.find((f) => f.path === filePath);
+      if (matched) handleOpenFile(matched);
+    },
+    [repository?.files, handleOpenFile]
+  );
 
   // Close file tab helper
   const handleCloseTab = (fileId, e) => {
@@ -489,13 +535,14 @@ useEffect(() => {
     }
   };
 
-  // Build File Tree Object dynamically
-  const buildFileTree = (files) => {
+  // Build File Tree Object dynamically (memoized with deferred search)
+  const buildFileTree = (files, searchStr) => {
     const root = { name: 'root', isFolder: true, children: {} };
+    const normalizedSearch = searchStr ? searchStr.toLowerCase() : '';
 
     files.forEach(file => {
       // Filter file explorer files by search query
-      if (fileSearchQuery && !file.path.toLowerCase().includes(fileSearchQuery.toLowerCase())) {
+      if (normalizedSearch && !file.path.toLowerCase().includes(normalizedSearch)) {
         return;
       }
 
@@ -695,6 +742,11 @@ useEffect(() => {
     }
   };
 
+  const fileTreeRoot = useMemo(
+    () => (repository?.files ? buildFileTree(repository.files, deferredFileSearch) : { children: {} }),
+    [repository?.files, deferredFileSearch]
+  );
+
   if (error) {
     return (
       <div className="container mt-5 py-5 text-center bg-dark-primary text-white">
@@ -725,7 +777,6 @@ useEffect(() => {
     );
   }
 
-  const fileTreeRoot = repository ? buildFileTree(repository.files) : { children: {} };
   const panelSizes = getPanelOrderAndSizes();
   const isEditorFirst = layoutPrefs.arrangement === 'explorer-editor-ai';
   const middleKey = isEditorFirst ? 'editor' : 'chat';
@@ -1070,13 +1121,12 @@ useEffect(() => {
                         className={`chat-bubble ${isAssistant ? 'chat-bubble-assistant text-start' : 'chat-bubble-user align-self-end text-end'}`}
                       >
                         {isAssistant ? (
-                          <ChatMessageContent
-                            text={msg.text}
-                            onSelectFile={(filePath) => {
-                              const matched = repository.files?.find((f) => f.path === filePath);
-                              if (matched) handleOpenFile(matched);
-                            }}
-                          />
+                          <Suspense fallback={<div className="text-secondary small">Rendering response...</div>}>
+                            <ChatMessageContent
+                              text={msg.text}
+                              onSelectFile={handleSelectCitationFile}
+                            />
+                          </Suspense>
                         ) : (
                           msg.text
                         )}
@@ -1183,10 +1233,16 @@ useEffect(() => {
         height: 'calc(82vh - 70px)'
       }}
     >
-      <WorkflowDiagram
-        nodes={workflowData.nodes}
-        edges={workflowData.edges}
-      />
+      <Suspense fallback={
+        <div className="d-flex justify-content-center align-items-center h-100">
+          <BrandLogo variant="symbol" size="md" loading />
+        </div>
+      }>
+        <WorkflowDiagram
+          nodes={workflowData.nodes}
+          edges={workflowData.edges}
+        />
+      </Suspense>
     </div>
 
   </div>
@@ -1321,8 +1377,13 @@ useEffect(() => {
     minHeight: 0,
   }}
 >
-                    <Editor
-                      beforeMount={(monaco) => {
+                    <Suspense fallback={
+                      <div className="d-flex justify-content-center align-items-center h-100">
+                        <BrandLogo variant="symbol" size="md" loading />
+                      </div>
+                    }>
+                      <Editor
+                        beforeMount={(monaco) => {
   monaco.editor.defineTheme('repodecode-dark', {
     base: 'vs-dark',
     inherit: true,
@@ -1330,7 +1391,7 @@ useEffect(() => {
     colors: {},
   });
 }}
-                      onMount={(editor) => {
+                        onMount={(editor) => {
   editorRef.current = editor;
   setTimeout(() => editor.layout(), 50);
 }}
@@ -1360,6 +1421,7 @@ useEffect(() => {
       },
   }}
 />
+                    </Suspense>
                   </div>
                 </div>
               ) : (

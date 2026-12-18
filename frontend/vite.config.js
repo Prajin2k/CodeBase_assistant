@@ -5,6 +5,10 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: {
+    modulePreload: {
+      resolveDependencies: (filename, deps) =>
+        deps.filter((dep) => !dep.includes('markdown') && !dep.includes('reactflow') && !dep.includes('monaco')),
+    },
     rollupOptions: {
       output: {
         manualChunks: {

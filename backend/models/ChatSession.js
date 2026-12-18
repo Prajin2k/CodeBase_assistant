@@ -35,5 +35,7 @@ const chatSessionSchema = new mongoose.Schema(
   }
 );
 
+chatSessionSchema.index({ repository: 1, user: 1 });
+
 const ChatSession = mongoose.model('ChatSession', chatSessionSchema);
 export default ChatSession;

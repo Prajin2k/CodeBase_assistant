@@ -157,7 +157,8 @@ router.get('/', protect, async (req, res) => {
   try {
     const repositories = await Repository.find({ owner: req.user._id })
       .select('-files')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     return res.json(repositories);
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -318,6 +319,9 @@ router.post('/import-github', protect, githubImportLimiter, async (req, res) => 
 
     const fileNodes = (treeData.tree || []).filter((node) => {
       if (node.type !== 'blob') return false;
+      if (typeof node.size === 'number' && node.size > UPLOAD_LIMITS.MAX_FILE_BYTES) {
+        return false;
+      }
       try {
         const safePath = validateRelativeFilePath(node.path);
         return !isSensitiveOrExcludedFile(safePath);
@@ -328,9 +332,13 @@ router.post('/import-github', protect, githubImportLimiter, async (req, res) => 
 
     const filesToImport = fileNodes.slice(0, 50);
     const importedFiles = [];
+    const GITHUB_FETCH_CONCURRENCY = 6;
+    let nextIndex = 0;
 
-    await Promise.all(
-      filesToImport.map(async (fileNode) => {
+    const worker = async () => {
+      while (nextIndex < filesToImport.length) {
+        const currentIndex = nextIndex++;
+        const fileNode = filesToImport[currentIndex];
         try {
           const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${fileNode.path}`;
           const contentRes = await fetchWithTimeout(rawUrl, {
@@ -346,7 +354,7 @@ router.post('/import-github', protect, githubImportLimiter, async (req, res) => 
             Buffer.byteLength(content, 'utf8') > UPLOAD_LIMITS.MAX_FILE_BYTES ||
             isBinaryContent(content)
           ) {
-            return;
+            continue;
           }
 
           importedFiles.push({
@@ -358,7 +366,14 @@ router.post('/import-github', protect, githubImportLimiter, async (req, res) => 
         } catch (err) {
           console.error(`Failed to fetch file contents for ${fileNode.path}:`, err.message);
         }
-      })
+      }
+    };
+
+    await Promise.all(
+      Array.from(
+        { length: Math.min(GITHUB_FETCH_CONCURRENCY, filesToImport.length) },
+        () => worker()
+      )
     );
 
     if (importedFiles.length === 0) {
