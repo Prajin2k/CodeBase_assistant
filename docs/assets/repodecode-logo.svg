@@ -1,0 +1,48 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="rd-logo-stroke" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9b7bff" />
+      <stop offset="45%" stop-color="#6686f5" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <linearGradient id="rd-logo-code" x1="20" y1="14" x2="44" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a594ff" />
+      <stop offset="100%" stop-color="#7da2fc" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M32 8.5L52.5 20.3V43.7L32 55.5L11.5 43.7V20.3L32 8.5Z"
+    stroke="url(#rd-logo-stroke)"
+    stroke-width="4"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+  <path
+    d="M11.5 20.3L32 32.1L52.5 20.3M32 32.1V55.5"
+    stroke="url(#rd-logo-stroke)"
+    stroke-width="3.8"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+  <path
+    d="M26 16.5L21 20.2L26 23.9"
+    stroke="url(#rd-logo-code)"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M34 15.2L30 25.2"
+    stroke="url(#rd-logo-code)"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+  <path
+    d="M38 16.5L43 20.2L38 23.9"
+    stroke="url(#rd-logo-code)"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="32" cy="32.1" r="3.6" fill="#06d6e6" />
+</svg>
